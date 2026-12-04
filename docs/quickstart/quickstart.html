@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QUICKSTART: Story</title>
+<style>
+  @page { size: Letter; margin: 0.7in 0.75in; }
+  :root { --ink: #1d1f24; --muted: #5b6170; --line: #d9dce3; --accent: #2b5fd9; --mac: #2f7d4f; --win: #2b5fd9; --soft: #f4f6fa; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.45; margin: 0; background: #fff; }
+  h1 { font-size: 24pt; margin: 0 0 4pt; letter-spacing: -0.3pt; }
+  h1 .tag { color: var(--accent); }
+  .lede { color: var(--muted); margin: 0 0 14pt; font-size: 11pt; }
+  .flow { display: flex; gap: 6pt; margin: 0 0 16pt; }
+  .flow div { flex: 1; background: var(--soft); border: 1px solid var(--line); border-radius: 6pt; padding: 6pt 8pt; text-align: center; font-weight: 600; }
+  .flow div span { display: block; font-size: 8.5pt; font-weight: 400; color: var(--muted); }
+  h2 { font-size: 14pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 2px solid var(--line); break-after: avoid; }
+  h2 .n { display: inline-block; width: 20pt; height: 20pt; line-height: 20pt; text-align: center; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11pt; margin-right: 6pt; }
+  h3 { font-size: 11.5pt; margin: 12pt 0 4pt; break-after: avoid; }
+  p { margin: 0 0 7pt; }
+  ul { margin: 0 0 8pt; padding-left: 16pt; }
+  li { margin-bottom: 3pt; }
+  code { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 9.5pt; background: var(--soft); border: 1px solid var(--line); border-radius: 3pt; padding: 0 3pt; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 10pt; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 5pt 7pt; text-align: left; vertical-align: top; }
+  th { background: var(--soft); font-size: 9.5pt; }
+  .mac { color: var(--mac); font-weight: 700; }
+  .win { color: var(--win); font-weight: 700; }
+  figure { margin: 6pt 0 12pt; break-inside: avoid; text-align: center; }
+  figure img { max-width: 100%; max-height: 3.6in; border: 1px solid var(--line); border-radius: 4pt; }
+  figcaption { font-size: 8.5pt; color: var(--muted); margin-top: 3pt; }
+  .note { background: #fff8e6; border-left: 3pt solid #e0a100; padding: 6pt 9pt; margin: 8pt 0; border-radius: 0 4pt 4pt 0; break-inside: avoid; }
+  .key { background: #eaf1ff; border-left: 3pt solid var(--accent); padding: 6pt 9pt; margin: 8pt 0; border-radius: 0 4pt 4pt 0; font-weight: 600; break-inside: avoid; }
+  .keep { break-inside: avoid; }
+  .pb { break-before: page; }
+  td code { white-space: nowrap; }
+  a { color: var(--accent); }
+  .repo { background: var(--soft); border: 1px solid var(--line); border-radius: 4pt; padding: 6pt 9pt; font-weight: 600; word-break: break-all; }
+</style>
+</head>
+<body>
+
+<h1><span class="tag">QUICKSTART:</span> Story</h1>
+<p class="lede">The branching story tool. This guide only gets Story installed and running. How Story works comes in a later guide.</p>
+
+<div class="flow">
+  <div>1. Download<span>once</span></div>
+  <div>2. Unzip<span>once</span></div>
+  <div>3. Install<span>once</span></div>
+  <div>4. Start<span>every time</span></div>
+</div>
+
+<h2>Which file is mine?</h2>
+<p>Every step has two files with the same name. Pick the one for your computer:</p>
+<table>
+  <tr><th>Your computer</th><th>Use files ending in</th><th>What you'll see</th></tr>
+  <tr><td class="mac">Mac</td><td><code>.command</code></td><td>A black Terminal window opens and shows the progress.</td></tr>
+  <tr><td class="win">Windows</td><td><code>.bat</code></td><td>A black Command Prompt window opens and shows the progress.</td></tr>
+</table>
+<p>Ignore the other one. On a Mac the <code>.bat</code> files have a small Windows logo on their icon. Windows may hide the ending, so <code>install.bat</code> can show up as just <code>install</code>, with the type "Windows Batch File".</p>
+
+<h2><span class="n">1</span>Download the zip</h2>
+<p>Go to the project's GitHub page:</p>
+<p class="repo"><a href="https://github.com/Texas-Immersive-Institute/26_AIstorytellingtool_v02">github.com/Texas-Immersive-Institute/26_AIstorytellingtool_v02</a></p>
+<p>Click the green <b>Code</b> button, then <b>Download ZIP</b>.</p>
+<figure>
+  <img src="1-download-zip.webp" alt="" style="max-height:2.3in">
+  <figcaption>The green Code button open on GitHub, with Download ZIP at the bottom of the menu.</figcaption>
+</figure>
+
+<div class="keep">
+<h2><span class="n">2</span>Unzip it</h2>
+<p>Put the zip where you want the tool to live, such as your Desktop or Documents, then unzip it.</p>
+<ul>
+  <li><span class="mac">Mac:</span> double-click the zip, or right-click it and choose <b>Open With → Archive Utility</b>. A folder named <code>26_AIstorytellingtool_v02-main</code> appears next to the zip.</li>
+  <li><span class="win">Windows:</span> right-click the zip and choose <b>Extract All…</b>, then <b>Extract</b>. Don't run anything from inside the zip without extracting it first, because that won't work.</li>
+</ul>
+<figure>
+  <img src="2-unzip-mac.webp" alt="">
+  <figcaption>Mac: right-click the zip and choose Open With → Archive Utility.</figcaption>
+</figure>
+</div>
+
+<h2 class="pb"><span class="n">3</span>Install (one time only)</h2>
+<p>Open the unzipped folder and double-click the installer:</p>
+<ul>
+  <li><span class="mac">Mac:</span> <code>install.command</code></li>
+  <li><span class="win">Windows:</span> <code>install.bat</code></li>
+</ul>
+<figure>
+  <img src="3-install-files.png" alt="" style="max-height:2.1in">
+  <figcaption>The unzipped folder, with install.bat (Windows) and install.command (Mac) marked.</figcaption>
+</figure>
+<div class="keep">
+<h3>If your computer blocks the file</h3>
+<p>The files came from the internet, so your computer may warn you the first time you open one.</p>
+<ul>
+  <li><span class="mac">Mac</span>, "Apple could not verify…" or "unidentified developer": click <b>Done</b>, then open <b>System Settings → Privacy &amp; Security</b>. Scroll down, click <b>Open Anyway</b> next to the file's name, and confirm. On older macOS versions you can also right-click the file, choose <b>Open</b>, then click <b>Open</b>.</li>
+  <li><span class="win">Windows</span>, "Windows protected your PC": click <b>More info</b>, then <b>Run anyway</b>.</li>
+</ul>
+<p>You only need to do this once for each file.</p>
+</div>
+<p>The installer works through 5 steps. It gets the tools the apps need (uv, Node.js and ffmpeg) and then builds the apps. Expect it to take a few minutes. It installs Takes as well, which is normal.</p>
+<ul>
+  <li><span class="mac">Mac:</span> if Homebrew isn't on your Mac, the installer asks whether to install it. Type <code>y</code> and press Return. Homebrew asks for your Mac password, and nothing shows on screen while you type it.</li>
+  <li><span class="win">Windows:</span> the installer uses winget, which may ask you to accept its terms. Type <code>Y</code> and press Enter.</li>
+</ul>
+<p>You're done when the window says <b>Done</b>. Press Return (Mac) or any key (Windows) to close it.</p>
+<div class="note">The installer may print a note that ffmpeg is missing or that Takes needs ComfyUI. You can ignore both, because Story doesn't need either one. The installer is safe to run again if something went wrong. It skips anything that's already installed.</div>
+
+<h2 class="pb"><span class="n">4</span>Start Story</h2>
+<p>Double-click one of the two <b>start-story</b> files for your computer:</p>
+<table>
+  <tr><th></th><th class="mac">Mac</th><th class="win">Windows</th></tr>
+  <tr><td><b>Just you</b><br>(this computer only)</td><td><code>start-story.command</code></td><td><code>start-story.bat</code></td></tr>
+  <tr><td><b>With an audience</b><br>(phones and laptops on the same Wi-Fi can join the chat)</td><td><code>start-story-lan.command</code></td><td><code>start-story-lan.bat</code></td></tr>
+</table>
+<figure>
+  <img src="4-start-story-files.png" alt="" style="max-height:2.8in">
+  <figcaption>The unzipped folder, with the start-story and start-story-lan files marked.</figcaption>
+</figure>
+<p>Leave the <code>start-takes</code> files alone. They start the other tool.</p>
+<p>Story opens in your web browser at <b>http://127.0.0.1:8777</b>. If the browser doesn't open on its own, type that address into it.</p>
+<div class="key">Keep the black window open while you use Story. Closing that window stops Story.</div>
+<p>The first time you use the <b>-lan</b> version, your computer may ask whether to allow incoming connections:</p>
+<ul>
+  <li><span class="mac">Mac:</span> click <b>Allow</b>.</li>
+  <li><span class="win">Windows:</span> allow it on <b>Private networks</b> only.</li>
+</ul>
+
+<div class="keep">
+<h3>AI lines</h3>
+<p>Story writes its AI lines with Ollama, the Claude CLI or the Codex CLI. That program must already be on your computer. To pick one, open <b>Settings</b> in Story.</p>
+</div>
+
+
+
+</body>
+</html>

@@ -1,9 +1,22 @@
+import asyncio
 import json
 
+import httpx
 import pytest
 from pydantic import ValidationError
-from takes_app.comfyui import ComfyUI, Progress, check, outputs_of, read_progress, run_error
+from takes_app.comfyui import (
+    ComfyUI,
+    Progress,
+    check,
+    lan_hosts,
+    outputs_of,
+    port_open,
+    read_progress,
+    run_error,
+    search_network,
+)
 from takes_app.pack import Pack, PackError
+from takes_app.settings import AppSettings
 from takes_app.stages import (
     ASPECT_RATIOS,
     GenerateRequest,
@@ -272,3 +285,69 @@ async def test_no_websocket_means_no_progress_not_a_failure():
         connected = asyncio.Event()
         await asyncio.wait_for(comfy.watch(lambda p: None, connected), 10)
         assert connected.is_set()
+
+
+# -- ComfyUI on the local network --------------------------------------------------------------
+
+
+def test_network_search_covers_this_computers_local_networks():
+    hosts = lan_hosts(["192.168.1.37", "127.0.0.1", "8.8.8.8", "169.254.3.4", "192.168.1.9"])
+    assert hosts[0] == "192.168.1.1" and hosts[-1] == "192.168.1.254"
+    assert len(hosts) == 254  # one /24, searched once; no loopback, public or link-local
+    assert "192.168.1.37" in hosts  # this computer too: its ComfyUI may listen on the network
+    assert len(lan_hosts(["10.0.5.2", "192.168.1.37"])) == 508
+
+
+async def test_port_open_knocks_on_a_real_port():
+    server = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    assert await port_open("127.0.0.1", port)
+    server.close()
+    await server.wait_closed()
+    assert not await port_open("127.0.0.1", port)
+
+
+def lan(machines):
+    """A stand-in network: {host: "h3" | "comfy" | "web"} answering ComfyUI's HTTP API."""
+
+    def handle(request):
+        kind = machines.get(request.url.host)
+        if kind is None:
+            raise httpx.ConnectError("refused", request=request)
+        if kind == "web":
+            return httpx.Response(404, text="not here")
+        if request.url.path == "/system_stats":
+            return httpx.Response(200, json={"system": {}, "devices": [{"name": "cuda:0"}]})
+        node = request.url.path.rsplit("/", 1)[-1]
+        return httpx.Response(200, json={node: {}} if kind == "h3" else {})
+
+    return httpx.MockTransport(handle)
+
+
+async def test_network_search_finds_comfyuis_ready_ones_first():
+    open_ports = {("10.0.0.4", 8188), ("10.0.0.5", 8000), ("10.0.0.6", 8188)}
+
+    async def is_open(host, port):
+        return (host, port) in open_ports
+
+    transport = lan({"10.0.0.4": "web", "10.0.0.5": "comfy", "10.0.0.6": "h3"})
+    found = await search_network(
+        hosts=["10.0.0.4", "10.0.0.5", "10.0.0.6", "10.0.0.7"], transport=transport, is_open=is_open
+    )
+    assert [(s.url, s.ready) for s in found] == [
+        ("http://10.0.0.6:8188", True),  # the H3 ComfyUI
+        ("http://10.0.0.5:8000", False),  # a ComfyUI (Desktop's port) without the H3 nodes
+    ]  # the plain web server on 10.0.0.4 isn't ComfyUI
+    assert all(s.network and not s.manual for s in found)
+
+
+def test_older_settings_keep_the_comfyui_they_used():
+    assert AppSettings().comfyui_mode == "local"
+    # an address alone (before the toggle) meant "use that one"
+    by_address = AppSettings.model_validate({"comfyui_url": "http://10.0.0.6:8188"})
+    assert by_address.comfyui_mode == "network"
+    # the on/off network toggle that came before the mode
+    old = {"comfyui_url": "http://10.0.0.6:8188", "comfyui_network": False}
+    assert AppSettings.model_validate(old).comfyui_mode == "local"
+    assert AppSettings.model_validate({"comfyui_network": True}).comfyui_mode == "network"
+    assert AppSettings.model_validate({"comfyui_mode": "video_tool"}).comfyui_mode == "video_tool"

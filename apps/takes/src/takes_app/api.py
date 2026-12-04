@@ -1,4 +1,5 @@
 """HTTP API for Takes. It listens on 127.0.0.1 only: Takes is a desktop app for this computer.
+(It may reach out to a ComfyUI or video tool on the network; nothing on the network reaches it.)
 
 Handlers that touch projects are async so they run on the event loop, the same thread as the
 generator: one writer for project.json at a time.
@@ -9,7 +10,7 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -21,10 +22,18 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from takes_app import __version__
-from takes_app.comfyui import DEFAULT_URL, ComfyStatus, ComfyUI, check
+from takes_app.comfyui import (
+    DEFAULT_URL,
+    ComfyError,
+    ComfyStatus,
+    ComfyUI,
+    NetworkFinder,
+    check,
+    search_network,
+)
 from takes_app.generator import Generator, probe_seconds, to_24fps
 from takes_app.pack import Pack, PackError
-from takes_app.settings import AppSettings, save_settings
+from takes_app.settings import AppSettings, ComfyMode, save_settings
 from takes_app.stages import ASPECT_RATIOS, DURATIONS, GenerateRequest
 from takes_app.store import (
     UNFINISHED,
@@ -37,9 +46,17 @@ from takes_app.store import (
     StoreError,
     Take,
 )
+from takes_app.videotool import VideoTool, check_video_tool, device_name
 
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 APP_DIR = Path(__file__).resolve().parents[2]  # apps/takes
+
+
+LISTEN_HINT = (
+    "On the computer running it, ComfyUI must listen on the network: start it with "
+    "--listen 0.0.0.0 (or set ComfyUI Desktop to listen on 0.0.0.0), and its firewall must let "
+    "the port through (8188, or 8000 for ComfyUI Desktop)."
+)
 
 
 class SetupRequired(Exception):
@@ -49,15 +66,26 @@ class SetupRequired(Exception):
 class SettingsOut(BaseModel):
     projects_dir: str | None
     suggested_projects_dir: str
+    comfyui_mode: ComfyMode
     comfyui_url: str | None
     default_comfyui_url: str
+    video_tool_url: str | None
+    video_tool_paired: bool  # Takes has the tool's device cookie (approved or still waiting)
+    video_tool_device_name: str | None
 
 
 class SettingsIn(BaseModel):
-    """Only the fields sent are changed. An empty comfyui_url means the default address."""
+    """Only the fields sent are changed. An empty comfyui_url means "look for one". A new
+    video_tool_url forgets the pairing with the old one."""
 
     projects_dir: str | None = None
+    comfyui_mode: ComfyMode | None = None
     comfyui_url: str | None = None
+    video_tool_url: str | None = None
+
+
+class PairIn(BaseModel):
+    url: str | None = None  # the video tool's address; saved. None = the one in settings
 
 
 class CreateProject(BaseModel):
@@ -95,8 +123,10 @@ def create_app(
     poll_s: float = 5.0,
     probe=probe_seconds,
     retime=to_24fps,
+    search=None,
 ) -> FastAPI:
-    """`transport`, `probe` and `retime` let tests stand in for ComfyUI, ffprobe and ffmpeg."""
+    """`transport`, `probe`, `retime` and `search` let tests stand in for ComfyUI, ffprobe,
+    ffmpeg and the local network."""
     stores: dict[str, ProjectStore] = {}
 
     def store() -> ProjectStore:
@@ -104,16 +134,62 @@ def create_app(
             raise SetupRequired()
         return stores.setdefault(settings.projects_dir, ProjectStore(Path(settings.projects_dir)))
 
+    finder = NetworkFinder(search or (lambda: search_network(transport=transport)))
+
     async def connect() -> ComfyStatus:
-        return await check(settings.comfyui_url, transport=transport)
+        """The ComfyUI to render with, as settings say: this computer's; one on the network
+        (the one used last while it is ready, else the first ready one a search finds); or the
+        video tool's, through the tool."""
+        if settings.comfyui_mode == "video_tool":
+            return await check_video_tool(
+                settings.video_tool_url, settings.video_tool_device, transport=transport
+            )
+        if settings.comfyui_mode == "local":
+            return await check(None, transport=transport)
+        current = None
+        if settings.comfyui_url:
+            current = await check(settings.comfyui_url, transport=transport)
+            current.network = True
+            if current.ready:
+                return current
+        for found in await finder.find():
+            if not found.ready or found.url == settings.comfyui_url:
+                continue
+            status = await check(found.url, transport=transport)  # still there?
+            if status.ready:
+                settings.comfyui_url = status.url
+                save_settings(settings)
+                return replace(
+                    status,
+                    manual=False,
+                    network=True,
+                    message=f"Found ComfyUI on the network at {status.url}.",
+                )
+        if current:
+            if not current.reachable:
+                current.message = (
+                    f"ComfyUI at {current.url} isn't answering, and no other ComfyUI with the "
+                    "H3 nodes was found on the network. " + LISTEN_HINT
+                )
+            return current
+        return ComfyStatus(
+            url="",
+            network=True,
+            message="No ComfyUI with the H3 nodes was found on the network. " + LISTEN_HINT,
+        )
+
+    def make_comfy(url: str) -> ComfyUI | VideoTool:
+        if settings.comfyui_mode == "video_tool":
+            return VideoTool(url, device=settings.video_tool_device, transport=transport)
+        # A stand-in ComfyUI (tests) has no websocket to watch.
+        return ComfyUI(url, transport=transport, watch_progress=transport is None)
 
     pack = Pack()
     generator = Generator(
         store=store,
         pack=pack,
         connect=connect,
-        # A stand-in ComfyUI (tests) has no websocket to watch.
-        make_comfy=lambda url: ComfyUI(url, transport=transport, watch_progress=transport is None),
+        make_comfy=make_comfy,
         probe=probe,
         retime=retime,
         poll_s=poll_s,
@@ -141,8 +217,12 @@ def create_app(
         return SettingsOut(
             projects_dir=settings.projects_dir,
             suggested_projects_dir=str(suggested_projects_dir("Takes")),
+            comfyui_mode=settings.comfyui_mode,
             comfyui_url=settings.comfyui_url,
             default_comfyui_url=DEFAULT_URL,
+            video_tool_url=settings.video_tool_url,
+            video_tool_paired=bool(settings.video_tool_device),
+            video_tool_device_name=settings.video_tool_device_name,
         )
 
     @api.get("/settings", response_model=SettingsOut)
@@ -168,10 +248,77 @@ def create_app(
             if first:
                 generator.resume()
         if "comfyui_url" in sent:
-            url = (body.comfyui_url or "").strip().rstrip("/")
-            if url and not url.startswith(("http://", "https://")):
-                raise HTTPException(400, "ComfyUI's address starts with http:// or https://")
-            settings.comfyui_url = url or None
+            settings.comfyui_url = address(body.comfyui_url, "ComfyUI")
+        if "video_tool_url" in sent:
+            use_tool_at(address(body.video_tool_url, "The video tool"))
+        if "comfyui_mode" in sent and body.comfyui_mode is not None:
+            settings.comfyui_mode = body.comfyui_mode
+        save_settings(settings)
+        return settings_out()
+
+    def address(raw: str | None, what: str) -> str | None:
+        url = (raw or "").strip().rstrip("/")
+        if url and not url.startswith(("http://", "https://")):
+            raise HTTPException(400, f"{what}'s address starts with http:// or https://")
+        return url or None
+
+    def use_tool_at(url: str | None) -> None:
+        if url != settings.video_tool_url:
+            # The pairing belongs to the old address; never send its cookie anywhere else.
+            settings.video_tool_device = None
+            settings.video_tool_device_name = None
+        settings.video_tool_url = url
+
+    # -- the video tool: pairing ---------------------------------------------------------------
+
+    @api.post("/videotool/pair")
+    async def videotool_pair(body: PairIn) -> dict[str, Any]:
+        """Ask the video tool to approve this computer. Its owner approves it under Device access,
+        matching the name and code returned here."""
+        if body.url is not None:
+            use_tool_at(address(body.url, "The video tool"))
+        if not settings.video_tool_url:
+            raise HTTPException(400, "Type the video tool's address first")
+        name = device_name()
+        async with VideoTool(settings.video_tool_url, device=None, transport=transport) as tool:
+            try:
+                device, cookie = await tool.pair(name)
+            except ComfyError as exc:
+                raise HTTPException(502, str(exc)) from exc
+        settings.video_tool_device = cookie
+        settings.video_tool_device_name = str(device.get("name") or name)
+        settings.comfyui_mode = "video_tool"
+        save_settings(settings)
+        return {
+            "name": settings.video_tool_device_name,
+            "code": device.get("pairing_code"),
+            "status": device.get("status"),
+        }
+
+    @api.get("/videotool/access")
+    async def videotool_access() -> dict[str, Any]:
+        """unpaired, pending (waiting for the owner) or approved."""
+        if not settings.video_tool_url or not settings.video_tool_device:
+            return {"status": "unpaired", "name": None}
+        async with VideoTool(
+            settings.video_tool_url, device=settings.video_tool_device, transport=transport
+        ) as tool:
+            try:
+                access = await tool.access()
+            except ComfyError as exc:
+                raise HTTPException(502, str(exc)) from exc
+        device = access.get("device") or {}
+        return {
+            "status": access.get("status") or "unpaired",
+            "name": device.get("name") or settings.video_tool_device_name,
+            "code": device.get("pairing_code"),
+        }
+
+    @api.post("/videotool/forget", response_model=SettingsOut)
+    async def videotool_forget() -> SettingsOut:
+        """Drop this computer's pairing (the tool's owner can also remove it there)."""
+        settings.video_tool_device = None
+        settings.video_tool_device_name = None
         save_settings(settings)
         return settings_out()
 
@@ -179,6 +326,11 @@ def create_app(
     async def comfyui() -> dict[str, Any]:
         """Is the H3 ComfyUI running and ready to render?"""
         return asdict(await connect())
+
+    @api.get("/comfyui/search")
+    async def comfyui_search() -> list[dict[str, Any]]:
+        """Every ComfyUI answering on the local network, searched now."""
+        return [asdict(s) for s in await finder.find(fresh=True)]
 
     @api.get("/options")
     def options() -> dict[str, Any]:

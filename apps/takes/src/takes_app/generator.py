@@ -1,4 +1,4 @@
-"""Renders takes in ComfyUI strictly one at a time.
+"""Renders takes in ComfyUI strictly one at a time, directly or through the video tool.
 
 A single worker takes queued takes and sees each one through before the next: for a voice
 reference, speak the line in that voice first; upload the references; fill in the stage's
@@ -103,7 +103,7 @@ class Generator:
         store: Callable[[], ProjectStore],
         pack: Pack,
         connect: Callable[[], Awaitable[ComfyStatus]],
-        make_comfy: Callable[[str], ComfyUI] = ComfyUI,
+        make_comfy: Callable[[str], Any] = ComfyUI,  # ComfyUI, or VideoTool (same methods)
         probe: Callable[[Path], Awaitable[float | None]] = probe_seconds,
         retime: Callable[[Path, Path], Awaitable[None]] = to_24fps,
         poll_s: float = 5.0,
@@ -228,7 +228,7 @@ class Generator:
 
     async def _render(
         self,
-        comfy: ComfyUI,
+        comfy: Any,
         store: ProjectStore,
         slug: str,
         take: Take,
@@ -244,10 +244,10 @@ class Generator:
             if req.audio == "voice" and take.voice_audio is None:
                 status("voicing")
                 take.voice_audio = await self._speak(comfy, store, slug, take)
-            workflow = await self._video_workflow(comfy, store, slug, take)
+            values = await self._video_values(comfy, store, slug, take)
             if take.cancel_requested:
                 raise Cancelled
-            take.prompt_id = await comfy.queue_prompt(workflow)
+            take.prompt_id = await comfy.run_stage(self.pack, take.stage, values, run_id=take.id)
             status("rendering")
 
         entry = await self._wait(comfy, take, take.prompt_id or "")
@@ -258,9 +258,10 @@ class Generator:
         take.error = None
         self._finish(take, "done")
 
-    async def _video_workflow(
-        self, comfy: ComfyUI, store: ProjectStore, slug: str, take: Take
+    async def _video_values(
+        self, comfy: Any, store: ProjectStore, slug: str, take: Take
     ) -> dict[str, Any]:
+        """The video stage's inputs, with the references uploaded."""
         req = take.request
         subfolder = self.pack.stage(take.stage).param("references").upload_subfolder or ""
         audio = req.audio_clip if req.audio == "clip" else take.voice_audio
@@ -283,17 +284,13 @@ class Generator:
         ]:
             uploaded = await comfy.upload(store.media_path(slug, media_id), subfolder)
             references.append({"kind": kind, **uploaded})
-        return self.pack.fill(
-            take.stage,
-            {
-                "prompt": req.prompt,
-                "references": references,
-                "duration_s": duration,
-                "aspect_ratio": req.aspect_ratio,
-                "seed": take.seed,
-            },
-            run_id=take.id,
-        )
+        return {
+            "prompt": req.prompt,
+            "references": references,
+            "duration_s": duration,
+            "aspect_ratio": req.aspect_ratio,
+            "seed": take.seed,
+        }
 
     async def _continued_clip(self, store: ProjectStore, slug: str, take: Take) -> Path:
         """<Video 1> for an extension: the continued take's video, at 24 fps (ADR-0004).
@@ -328,7 +325,7 @@ class Generator:
         if seconds is not None:
             take.duration_s = round(seconds, 3)
 
-    async def _speak(self, comfy: ComfyUI, store: ProjectStore, slug: str, take: Take) -> str:
+    async def _speak(self, comfy: Any, store: ProjectStore, slug: str, take: Take) -> str:
         """Say the line in the voice reference's voice; returns the spoken take's media id.
         The voice stage makes three takes; v1 uses take 1 (voice-take picking is out of v1)."""
         voice = take.request.voice
@@ -348,10 +345,9 @@ class Generator:
             values["voice_ref_start_s"] = voice.clip_start_s
         if voice.clip_length_s is not None:
             values["voice_ref_duration_s"] = voice.clip_length_s
-        workflow = self.pack.fill(VOICE_STAGE, values, run_id=f"{take.id}-voice")
         if take.cancel_requested:
             raise Cancelled
-        prompt_id = await comfy.queue_prompt(workflow)
+        prompt_id = await comfy.run_stage(self.pack, VOICE_STAGE, values, run_id=f"{take.id}-voice")
         entry = await self._wait(comfy, take, prompt_id)
         audio = [f for f in outputs_of(entry) if f["filename"].lower().endswith(AUDIO_SUFFIXES)]
         if not audio:
@@ -361,7 +357,7 @@ class Generator:
         await comfy.download(first, store.project_dir(slug) / "media" / media_id)
         return media_id
 
-    async def _wait(self, comfy: ComfyUI, take: Take, prompt_id: str) -> dict[str, Any]:
+    async def _wait(self, comfy: Any, take: Take, prompt_id: str) -> dict[str, Any]:
         """ComfyUI's record of the finished run. Raises Cancelled if the take was cancelled."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.max_wait_s
@@ -397,7 +393,7 @@ class Generator:
                 )
             await asyncio.sleep(self.poll_s)
 
-    async def _collect(self, comfy: ComfyUI, entry: dict[str, Any], folder: Path) -> list[TakeFile]:
+    async def _collect(self, comfy: Any, entry: dict[str, Any], folder: Path) -> list[TakeFile]:
         outputs = outputs_of(entry)
         if not outputs:
             raise ComfyError("The run finished but saved no files")

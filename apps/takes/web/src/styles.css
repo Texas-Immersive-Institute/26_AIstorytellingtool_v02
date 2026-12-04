@@ -54,7 +54,10 @@ button.link { background: none; border: none; color: var(--accent); padding: 0; 
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; display: flex; flex-direction: column; gap: 0.35rem; }
 .card.setup { max-width: 560px; gap: 0.9rem; color: var(--text); }
-.card.setup label { display: flex; flex-direction: column; gap: 0.35rem; color: var(--muted); }
+.card.setup label, .card.setup .field { display: flex; flex-direction: column; gap: 0.35rem; color: var(--muted); }
+.found-list { list-style: none; margin: 0.4rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.found-list li { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; color: var(--text); }
+.found-list button { margin-left: auto; }
 .card.project { color: var(--text); height: 100%; }
 .card button { align-self: flex-start; margin-top: 0.4rem; }
 .cards { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0.8rem; }
@@ -204,3 +207,5 @@ a.badge:hover { text-decoration: none; filter: brightness(1.2); }
 .sequence-strip .t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .sequence-strip .d { font-size: 0.75rem; color: var(--muted); }
 .sequence-stage:fullscreen video { max-height: 100vh; }
+.pairing p { margin: 0.4rem 0 0; color: var(--text); }
+.pair-code { font-size: 1.05rem; letter-spacing: 0.08em; padding: 0.05rem 0.35rem; border: 1px solid var(--line); border-radius: 4px; }

@@ -1,0 +1,1710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branching &amp; Collaborative Narrative Storytelling</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;800;900&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,400;1,9..144,600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* ==========================================================================
+   Theme
+   ========================================================================== */
+:root{
+  --bg:#12171b;
+  --panel:#1d252b;
+  --panel-2:#252f36;
+  --line:#34414a;
+  --ink:#f4efe4;
+  --muted:#9ea9b0;
+  --accent:#ffc94d;      /* cover yellow */
+  --accent-deep:#e0a520;
+  --coral:#ff5a4e;       /* audience input */
+  --blue:#5b74f6;        /* LLM */
+  --sand:#e9d58c;        /* chat */
+  --teal:#3fb6a8;
+  --sans:"Outfit",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --serif:"Fraunces",Georgia,serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+a{color:var(--accent)}
+::selection{background:var(--accent);color:#111}
+
+/* ==========================================================================
+   Stage: a fixed 1600x900 canvas scaled to the window
+   ========================================================================== */
+.stage{position:absolute;left:50%;top:50%;width:1600px;height:900px;transform-origin:center;
+  background:var(--panel);overflow:hidden;border-radius:6px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.slide{position:absolute;inset:0;padding:96px 110px 96px;opacity:0;visibility:hidden;
+  transform:translateX(50px);transition:opacity .55s var(--ease),transform .55s var(--ease),visibility 0s .55s}
+.slide.active{opacity:1;visibility:visible;transform:none;transition:opacity .55s var(--ease),transform .55s var(--ease)}
+.slide.before{transform:translateX(-50px)}
+
+.chrome{position:absolute;left:0;right:0;top:0;height:64px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 40px;font-family:var(--mono);font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);z-index:20;pointer-events:none}
+.chrome .act b{color:var(--accent);font-weight:600}
+.chrome .tools{display:flex;gap:10px;pointer-events:auto}
+.chrome .tools button{border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-family:var(--mono);font-size:13px;
+  letter-spacing:.1em;color:var(--muted);transition:.2s}
+.chrome .tools button:hover{color:var(--ink);border-color:var(--accent)}
+
+.progress{position:absolute;left:40px;right:40px;bottom:28px;height:22px;display:flex;gap:6px;z-index:20}
+.progress .seg{flex:1;display:flex;gap:3px;align-items:flex-end}
+.progress .dot{flex:1;height:4px;border-radius:2px;background:var(--line);transition:background .3s,height .3s;cursor:pointer}
+.progress .dot.done{background:#6b5a2c}
+.progress .dot.cur{background:var(--accent);height:8px}
+.progress .dot:hover{background:var(--accent-deep)}
+
+.navbtn{position:absolute;bottom:60px;z-index:25;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);
+  color:var(--muted);font-size:22px;display:grid;place-items:center;transition:.2s;background:rgba(18,23,27,.6)}
+.navbtn:hover{color:#111;background:var(--accent);border-color:var(--accent)}
+.navbtn.prev{right:100px}.navbtn.next{right:40px}
+
+/* ==========================================================================
+   Type & building blocks
+   ========================================================================== */
+.kicker{font-family:var(--mono);font-size:17px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin-bottom:18px}
+h1{font-weight:900;line-height:.92;letter-spacing:-.01em}
+h2{font-size:54px;font-weight:700;line-height:1.08;letter-spacing:-.01em;margin-bottom:34px;max-width:1300px}
+h3{font-size:28px;font-weight:600;margin-bottom:12px}
+p,li{font-size:25px;line-height:1.5;color:#dcd7cc;font-weight:300}
+strong,b{font-weight:600;color:var(--ink)}
+.sub{font-size:30px;color:var(--muted);font-weight:300;margin-top:-20px;margin-bottom:30px}
+.muted{color:var(--muted)}
+.hl{color:var(--accent);font-weight:600}
+.coral{color:var(--coral)}
+ul.clean{list-style:none}
+ul.clean li{position:relative;padding-left:30px;margin-bottom:14px}
+ul.clean li::before{content:"";position:absolute;left:4px;top:.66em;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.cols{display:grid;gap:60px}
+.card{background:var(--panel-2);border:1px solid var(--line);border-radius:18px;padding:30px 32px}
+.pill{display:inline-block;padding:6px 14px;border-radius:999px;font-family:var(--mono);font-size:14px;letter-spacing:.08em;text-transform:uppercase}
+.btn{display:inline-flex;align-items:center;gap:10px;padding:14px 24px;border-radius:999px;border:2px solid var(--accent);color:var(--accent);
+  font-weight:600;font-size:21px;transition:.2s}
+.btn:hover,.btn.solid{background:var(--accent);color:#141414}
+.btn.solid:hover{filter:brightness(1.08)}
+.btn.ghost{border-color:var(--line);color:var(--ink)}
+.btn.ghost:hover{border-color:var(--coral);background:var(--coral);color:#fff}
+
+/* step reveals */
+.step{opacity:0;transform:translateY(16px);transition:opacity .45s var(--ease),transform .45s var(--ease)}
+.step.shown{opacity:1;transform:none}
+
+/* ==========================================================================
+   Title
+   ========================================================================== */
+#s-title{padding:0;background:#1a2126}
+#s-title .slash{position:absolute;top:-10%;bottom:-10%;left:58%;width:34px;background:var(--accent);transform:skewX(-14deg)}
+#s-title .left{position:absolute;left:110px;top:150px;width:860px}
+#s-title h1{font-size:96px;color:var(--accent);text-transform:uppercase}
+#s-title h1 .amp{font-family:var(--serif);font-style:italic;font-weight:400;text-transform:none;color:var(--ink);font-size:.75em}
+#s-title .tag{margin-top:40px;font-size:26px;color:var(--muted);font-weight:300;max-width:680px}
+#s-title .start{margin-top:54px;display:flex;gap:16px}
+#s-title .tree{position:absolute;right:0;top:0;width:640px;height:900px;background:#0f1417}
+#s-title .tree svg{position:absolute;inset:0}
+.tree path{fill:none;stroke:var(--line);stroke-width:3;stroke-linecap:round}
+.tree path.lit{stroke:var(--accent);stroke-dasharray:900;stroke-dashoffset:900;animation:draw 2.6s var(--ease) forwards}
+.tree circle{fill:#0f1417;stroke:var(--muted);stroke-width:3}
+.tree circle.lit{stroke:var(--accent);fill:var(--accent);opacity:0;animation:pop .4s var(--ease) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes pop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
+.tree circle{transform-box:fill-box;transform-origin:center}
+
+/* ==========================================================================
+   Structure diagram (definition)
+   ========================================================================== */
+.def-grid{grid-template-columns:1.05fr .95fr;align-items:start}
+.def-grid p{margin-bottom:24px}
+.mode-text span{transition:background .3s,color .3s;border-radius:4px;padding:0 3px;margin:0 -3px}
+.mode-text span.on{background:rgba(255,201,77,.16);color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
+.tabs{display:flex;gap:8px;margin-bottom:18px}
+.tabs button{padding:10px 18px;border-radius:999px;border:1px solid var(--line);font-size:19px;color:var(--muted);transition:.2s}
+.tabs button.on{background:var(--accent);border-color:var(--accent);color:#141414;font-weight:600}
+.tabs button:hover:not(.on){border-color:var(--accent);color:var(--ink)}
+.diagram{background:#151b20;border:1px solid var(--line);border-radius:18px;padding:20px;position:relative}
+.diagram svg{width:100%;height:auto;display:block}
+.diagram .cap{font-size:18px;color:var(--muted);padding:6px 10px 2px}
+.dg{display:none}.dg.on{display:block}
+.dg line,.dg path{stroke:var(--accent);stroke-width:3;fill:none;stroke-linecap:round;stroke-dasharray:400;stroke-dashoffset:400}
+.dg.on line,.dg.on path{animation:draw 1.2s var(--ease) forwards}
+.dg circle{fill:#151b20;stroke:var(--ink);stroke-width:3}
+.dg text{fill:var(--muted);font-family:var(--mono);font-size:13px}
+.dg .mem{fill:var(--coral);stroke:none}
+.dg .changed{stroke:var(--coral);fill:rgba(255,90,78,.25)}
+
+/* ==========================================================================
+   Posters (history / modern)
+   ========================================================================== */
+.timeline3{display:grid;grid-template-columns:repeat(3,1fr);gap:50px;position:relative;margin-top:10px}
+.timeline3::after{content:"";position:absolute;left:0;right:0;bottom:-34px;height:2px;background:var(--line)}
+.work{text-align:center;position:relative}
+.work .cat{font-size:24px;font-weight:300;letter-spacing:.04em;margin-bottom:16px}
+.work .year{position:absolute;left:50%;bottom:-56px;transform:translateX(-50%);font-family:var(--mono);font-size:16px;color:var(--accent);background:var(--panel);padding:0 10px}
+.work .year::before{content:"";display:block;width:12px;height:12px;border-radius:50%;background:var(--accent);margin:0 auto 6px}
+.work p{font-size:19.5px;line-height:1.45;margin-top:18px}
+.poster{width:240px;height:340px;margin:0 auto;border-radius:8px;position:relative;overflow:hidden;transition:transform .35s var(--ease),box-shadow .35s;
+  box-shadow:0 18px 40px rgba(0,0,0,.45);transform-style:preserve-3d;will-change:transform}
+.poster:hover{box-shadow:0 26px 60px rgba(0,0,0,.6)}
+img.poster{width:auto;max-width:100%;height:340px;object-fit:contain;background:#0d1114;display:block}
+
+/* ==========================================================================
+   Why / quotes
+   ========================================================================== */
+.triad{display:flex;gap:26px;margin:-6px 0 40px}
+.triad span{font-size:44px;font-weight:800;color:var(--accent)}
+.triad span:nth-child(2){color:var(--ink)}.triad span:nth-child(3){color:var(--coral)}
+.quotes{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+.quote{background:var(--panel-2);border-radius:18px;padding:30px;border-top:5px solid var(--accent);position:relative}
+.quote:nth-child(2){border-color:var(--ink)}.quote:nth-child(3){border-color:var(--coral)}
+.quote .who{font-family:var(--mono);font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:12px}
+.quote p{font-size:21px}
+.quote p q{font-family:var(--serif);font-style:italic;color:var(--ink);font-size:22.5px}
+
+/* ==========================================================================
+   Agency loop
+   ========================================================================== */
+#s-loop{display:grid;place-items:center}
+.loop{position:relative;width:1180px;height:560px}
+.loop svg{position:absolute;inset:0;overflow:visible}
+.loop .node{position:absolute;width:400px;text-align:center;font-size:36px;font-weight:700;line-height:1.2;padding:22px;border-radius:20px;
+  transition:background .35s,color .35s,transform .35s;cursor:pointer}
+.loop .node:hover{transform:scale(1.04)}
+.loop .node.hot{background:var(--accent);color:#141414}
+.loop .n1{left:0;top:40px}.loop .n2{right:0;top:40px}.loop .n3{right:0;bottom:40px}.loop .n4{left:0;bottom:40px}
+.loop path.ring{fill:none;stroke:var(--line);stroke-width:3;stroke-dasharray:10 12}
+.loop .spark{fill:var(--accent);filter:drop-shadow(0 0 10px var(--accent))}
+.loop .arrow{fill:none;stroke:var(--ink);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+
+/* ==========================================================================
+   Video
+   ========================================================================== */
+.vid-wrap{display:flex;flex-direction:column;height:100%}
+.vid-head{display:flex;align-items:baseline;gap:20px;margin-bottom:22px}
+.vid-head h2{margin:0;font-size:44px}
+.vid-head .muted{font-size:22px}
+.video{flex:1;position:relative;border-radius:16px;overflow:hidden;background:#0b0f12;border:1px solid var(--line)}
+.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.video video{position:absolute;inset:0;width:100%;height:100%;background:#000;object-fit:contain}
+.video .thumb{position:absolute;inset:0;background-size:cover;background-position:center;display:grid;place-items:center;cursor:pointer}
+.video .thumb::before{content:"";position:absolute;inset:0;background:linear-gradient(transparent 40%,rgba(0,0,0,.7))}
+.video .play{position:relative;width:120px;height:120px;border-radius:50%;background:var(--accent);display:grid;place-items:center;
+  box-shadow:0 0 0 0 rgba(255,201,77,.6);animation:pulse 2s infinite;transition:transform .2s}
+.video .thumb:hover .play{transform:scale(1.08)}
+.video .play::after{content:"";border-left:38px solid #141414;border-top:24px solid transparent;border-bottom:24px solid transparent;margin-left:10px}
+@keyframes pulse{70%{box-shadow:0 0 0 34px rgba(255,201,77,0)}100%{box-shadow:0 0 0 0 rgba(255,201,77,0)}}
+.video .placeholder{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:40px;
+  background:repeating-linear-gradient(-45deg,#141a1f 0 22px,#11161a 22px 44px)}
+.video .placeholder b{display:block;font-size:30px;margin-bottom:10px}
+.video .placeholder p{font-size:19px;color:var(--muted);max-width:640px;margin:0 auto}
+.video .placeholder code{font-family:var(--mono);color:var(--accent);font-size:17px}
+.vid-foot{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-right:130px;font-size:22px;color:var(--muted)}
+.vid-foot a{font-family:var(--mono);font-size:15px;letter-spacing:.06em}
+.detour-badge{background:var(--coral);color:#fff}
+.strike{text-decoration:line-through;text-decoration-color:var(--coral);text-decoration-thickness:6px;color:var(--muted);font-weight:500}
+
+/* ==========================================================================
+   Cereal
+   ========================================================================== */
+.cereal-grid{grid-template-columns:1.15fr .85fr;gap:70px;align-items:start}
+.cereal-grid p{margin-bottom:18px;font-size:23px}
+.choice-box{background:#0d1114;border-radius:18px;padding:30px;border:1px solid var(--line);text-align:center}
+.choice-box .q{font-family:var(--mono);font-size:15px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;margin-bottom:18px}
+.timer{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-bottom:24px}
+.timer i{display:block;height:100%;width:100%;background:#fff;transform-origin:left}
+.choice-box.run .timer i{animation:shrink 10s linear forwards}
+@keyframes shrink{to{transform:scaleX(0)}}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.choices button{padding:26px 10px;border:2px solid #fff;border-radius:6px;font-size:24px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;transition:.2s}
+.choices button:hover{background:#fff;color:#111}
+.choices button.picked{background:var(--accent);border-color:var(--accent);color:#111}
+.choices button.faded{opacity:.25}
+.verdict{margin-top:24px;font-size:22px;min-height:100px;color:var(--ink);opacity:0;transition:opacity .4s}
+.verdict.show{opacity:1}
+.branch-prompt{position:absolute;left:110px;right:110px;bottom:92px;display:flex;align-items:center;gap:20px;
+  padding:22px 26px;border-radius:18px;background:#151b20;border:1px dashed var(--accent)}
+.branch-prompt .lbl{font-family:var(--mono);font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-right:auto}
+
+/* ==========================================================================
+   Hank tree
+   ========================================================================== */
+.hank-grid{grid-template-columns:1.25fr .75fr;gap:50px;align-items:start}
+.hank-grid p{font-size:21px;margin-bottom:13px}
+.hank-grid .big{font-size:29px;font-weight:600;color:var(--accent);margin:18px 0}
+.tree2 svg{width:100%;height:auto}
+.tree2 .lnk{stroke:var(--line);stroke-width:3;fill:none;transition:stroke .3s}
+.tree2 .lnk.on{stroke:var(--accent)}
+.tree2 .nd rect{fill:var(--panel-2);stroke:var(--line);stroke-width:2;transition:.3s}
+.tree2 .nd text{fill:var(--ink);font-family:var(--sans);font-size:17px;text-anchor:middle;dominant-baseline:middle;pointer-events:none}
+.tree2 .nd.tp rect{fill:#2b2414;stroke:var(--accent)}
+.tree2 .nd.opt{cursor:pointer}
+.tree2 .nd.opt:hover rect{stroke:var(--accent)}
+.tree2 .nd.on rect{fill:var(--accent);stroke:var(--accent)}
+.tree2 .nd.on text{fill:#141414;font-weight:600}
+.tree2 .nd.imp.on.bad rect{fill:var(--coral);stroke:var(--coral)}
+.tree2 .hint{font-family:var(--mono);font-size:13px;fill:var(--muted);text-anchor:middle}
+
+/* ==========================================================================
+   Chase outcomes
+   ========================================================================== */
+.outcomes{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-bottom:34px}
+.outcome{border-radius:18px;padding:28px;background:var(--panel-2);border:1px solid var(--line);min-height:140px}
+.outcome .ico{font-size:40px;margin-bottom:12px}
+.outcome p{font-size:22px}
+.outcome.good{border-top:5px solid var(--teal)}.outcome.more{border-top:5px solid var(--accent)}.outcome.over{border-top:5px solid var(--coral)}
+.boom{font-size:118px;font-weight:900;color:var(--coral);letter-spacing:-.02em;line-height:1;text-align:center;margin:6px 0 14px}
+.boom.shown{animation:boom .6s var(--ease)}
+@keyframes boom{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.06)}100%{transform:none;opacity:1}}
+
+/* ==========================================================================
+   Tabs panel (when)
+   ========================================================================== */
+.tabset{display:grid;grid-template-columns:420px 1fr;gap:50px;align-items:start}
+.tablist{display:flex;flex-direction:column;gap:14px}
+.tablist button{text-align:left;padding:24px 26px;border-radius:16px;border:1px solid var(--line);font-size:24px;font-weight:600;transition:.25s;position:relative}
+.tablist button small{display:block;font-family:var(--mono);font-size:13px;letter-spacing:.14em;color:var(--muted);font-weight:400;margin-bottom:6px}
+.tablist button.on{background:var(--accent);color:#141414;border-color:var(--accent)}
+.tablist button.on small{color:#5c4a17}
+.tabpanes{position:relative;min-height:520px}
+.tabpane{position:absolute;inset:0;opacity:0;transform:translateX(20px);transition:.4s var(--ease);pointer-events:none}
+.tabpane.on{opacity:1;transform:none;pointer-events:auto}
+.tabpane p{margin-bottom:22px}
+
+/* ==========================================================================
+   HOWEVER / Whispers
+   ========================================================================== */
+#s-however{display:grid;place-items:center;text-align:center;background:#0f1417}
+#s-however h1{font-size:200px;color:var(--accent);letter-spacing:.02em}
+#s-however p{font-size:40px;font-weight:400;color:var(--ink);margin-top:20px}
+#s-however .x{position:relative;display:inline-block}
+#s-however .x::after{content:"";position:absolute;left:-4px;right:-4px;top:55%;height:5px;background:var(--coral);transform:scaleX(0);transform-origin:left;transition:transform .6s var(--ease) .3s}
+#s-however .shown .x::after{transform:scaleX(1)}
+.vs{grid-template-columns:1fr 1fr;gap:40px;margin-top:20px}
+.vs .card{min-height:520px;display:flex;flex-direction:column}
+.vs .card h3{font-size:32px}
+.vs .card p{font-size:26px;margin-bottom:20px}
+.vs .card .vis{flex:1;position:relative}
+.mini-tree{width:100%;height:100%}
+.mini-tree path{stroke:var(--muted);stroke-width:3;fill:none}
+.mini-tree circle{fill:var(--panel-2);stroke:var(--muted);stroke-width:3}
+.convo{display:flex;flex-direction:column;gap:12px;padding-top:6px}
+.bub{max-width:78%;padding:12px 18px;border-radius:18px;font-size:20px;line-height:1.35}
+.bub.c{background:#34414a;align-self:flex-start;border-bottom-left-radius:4px}
+.bub.a{background:var(--sand);color:#2a2410;align-self:flex-end;border-bottom-right-radius:4px}
+.bub.a b{color:#2a2410}
+.skel{display:block;height:12px;border-radius:6px;background:rgba(255,255,255,.28);margin:6px 0;max-width:100%}
+.bub.a .skel{display:inline-block;background:rgba(42,36,16,.3);vertical-align:middle;margin:0 0 0 8px}
+.convo .bub{opacity:0;transform:translateY(10px);transition:.4s var(--ease)}
+.shown .convo .bub{opacity:1;transform:none}
+.shown .convo .bub:nth-child(2){transition-delay:.35s}.shown .convo .bub:nth-child(3){transition-delay:.7s}
+.shown .convo .bub:nth-child(4){transition-delay:1.05s}.shown .convo .bub:nth-child(5){transition-delay:1.4s}
+
+/* ==========================================================================
+   Real-time bubbles
+   ========================================================================== */
+.rt-field{position:relative;height:330px;margin:10px 0 18px;border-radius:20px;background:
+  radial-gradient(ellipse at 50% 120%,rgba(255,201,77,.12),transparent 60%),#151b20;border:1px solid var(--line);overflow:hidden}
+.floaty{position:absolute;padding:12px 20px;border-radius:999px;background:var(--sand);color:#2a2410;font-size:22px;font-weight:500;white-space:nowrap;
+  box-shadow:0 10px 24px rgba(0,0,0,.35);animation:bob 5s ease-in-out infinite}
+.floaty.new{animation:arrive .6s var(--ease),bob 5s ease-in-out .6s infinite;background:var(--coral);color:#fff}
+@keyframes bob{50%{transform:translateY(-10px) rotate(-1deg)}}
+@keyframes arrive{from{transform:scale(.2) translateY(60px);opacity:0}}
+.rt-form{display:flex;gap:12px;position:absolute;left:24px;right:24px;bottom:20px}
+.rt-form input{flex:1;padding:14px 20px;border-radius:999px;border:1px solid var(--line);background:#0d1114;color:var(--ink);font:inherit;font-size:20px}
+.rt-form input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.rt-form button{padding:0 26px;border-radius:999px;background:var(--accent);color:#141414;font-weight:600;font-size:19px}
+
+/* ==========================================================================
+   NO stamp
+   ========================================================================== */
+.no-grid{grid-template-columns:.8fr 1.2fr;gap:70px;align-items:center}
+.stamp{font-size:250px;font-weight:900;color:var(--coral);border:14px solid var(--coral);border-radius:30px;text-align:center;line-height:1.05;
+  transform:rotate(-8deg);padding:0 20px}
+.stamp.shown{animation:stamp .5s cubic-bezier(.3,1.6,.5,1)}
+@keyframes stamp{from{transform:rotate(-8deg) scale(2.4);opacity:0}to{transform:rotate(-8deg) scale(1);opacity:1}}
+.no-grid p{margin-bottom:20px;font-size:24px}
+.no-grid .warn{font-weight:600;color:var(--accent);font-size:27px}
+
+/* ==========================================================================
+   Systems
+   ========================================================================== */
+.sys{grid-template-columns:1fr 1fr;gap:40px}
+.sys .card p{font-size:19.5px;margin-bottom:12px}
+.sys .card{padding:24px 28px}
+.sys-img{display:block;height:210px;width:100%;object-fit:contain;background:#fff;border-radius:10px;margin-bottom:16px}
+.sys-img.dark{background:#0d1114}
+.madlib{margin-top:10px;background:#fdf8e8;color:#222;border-radius:12px;padding:14px 18px}
+.madlib .row{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.madlib label{flex:1;min-width:150px;font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#7a6a3a}
+.madlib input{display:block;width:100%;margin-top:4px;border:0;border-bottom:2px solid #222;background:transparent;font:inherit;font-size:19px;padding:4px 2px;color:#222;
+  font-family:var(--sans);text-transform:none;letter-spacing:0}
+.madlib input:focus{outline:none;border-color:var(--coral)}
+.madlib .out{font-family:var(--serif);font-size:17px;line-height:1.4;min-height:48px}
+.madlib .out u{text-decoration:none;background:#ffe27a;padding:0 4px;border-radius:3px}
+.madlib button{background:#222;color:#fff;border-radius:999px;padding:8px 18px;font-size:16px}
+.quip{display:flex;gap:12px;margin:14px 0 18px}
+.quip div{flex:1;background:#2c1d57;border-radius:12px;padding:14px;font-size:18px;text-align:center;position:relative;cursor:pointer;transition:.2s;border:2px solid transparent}
+.quip div:hover{border-color:#b69bff}
+.quip div b{display:block;font-family:var(--mono);font-size:13px;color:#b69bff;margin-top:8px;font-weight:400}
+.quip .bar{position:absolute;left:0;bottom:0;height:5px;background:#b69bff;border-radius:0 0 0 12px;transition:width .4s var(--ease)}
+
+/* ==========================================================================
+   Recipe
+   ========================================================================== */
+.recipe{grid-template-columns:repeat(3,1fr);gap:28px}
+.ingredient{background:var(--panel-2);border-radius:20px;padding:30px;position:relative;overflow:hidden}
+.ingredient .num{position:absolute;right:20px;top:4px;font-size:110px;font-weight:900;color:rgba(255,255,255,.05)}
+.ingredient h3{font-size:34px;color:var(--accent)}
+.ingredient p{font-size:20.5px;margin-bottom:14px}
+.ingredient .note{font-size:18px;color:var(--muted);border-left:3px solid var(--coral);padding-left:14px}
+
+/* ==========================================================================
+   Timelines (tentpoles / scenes)
+   ========================================================================== */
+.posts{position:relative;display:flex;justify-content:space-between;align-items:flex-end;padding:0 10px;margin-top:20px}
+.posts::after{content:"";position:absolute;left:0;right:0;bottom:0;height:6px;background:var(--ink);border-radius:3px}
+.post{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;cursor:pointer;padding-bottom:6px}
+.post .flag{width:92%;background:#fff;color:#1b1b1b;border-radius:6px;padding:12px 10px;font-size:15px;font-weight:600;line-height:1.3;text-align:center;
+  min-height:104px;display:flex;align-items:center;justify-content:center;transition:.3s var(--ease);border:3px solid transparent}
+.post .stick{width:5px;height:56px;background:var(--ink)}
+.post .knob{width:22px;height:22px;border-radius:50%;background:var(--ink);margin-bottom:-2px;position:relative;z-index:1}
+.post:hover .flag{transform:translateY(-6px)}
+.post.on .flag{background:var(--accent);transform:translateY(-12px);box-shadow:0 14px 30px rgba(0,0,0,.4)}
+.post.on .knob{background:var(--accent)}
+.post .n{font-family:var(--mono);font-size:12px;color:#7a6a3a;display:block}
+.tp-flags{gap:10px;padding:0}
+.tp-flags .post{flex:1 1 0;min-width:0}
+.tp-flags .flag{width:100%;min-height:330px;font-size:16px;line-height:1.38;font-weight:500;padding:14px 12px;align-items:flex-start;text-align:left}
+.tp-flags .flag .n{font-size:14px;font-weight:600;margin-bottom:6px}
+.scene-posts .flag{min-height:150px;font-size:15.5px}
+.callout{position:absolute;bottom:calc(100% + 30px);left:50%;transform:translateX(-50%) translateY(10px);width:172px;background:var(--coral);color:#fff;
+  font-size:15px;font-weight:600;padding:12px;border-radius:6px;text-align:center;opacity:0;transition:.4s var(--ease);pointer-events:none}
+.callout::after{content:"";position:absolute;left:50%;top:100%;width:3px;height:30px;background:var(--coral);transform:translateX(-50%)}
+.callout.show{opacity:1;transform:translateX(-50%)}
+
+/* ==========================================================================
+   Story circle
+   ========================================================================== */
+.circle-grid{grid-template-columns:1fr 640px;gap:56px;align-items:center}
+.circle-grid p,.circle-grid li{font-size:23px}
+.circ{position:relative;width:640px;background:#fff;border-radius:18px;padding:14px}
+.circ img{display:block;width:100%;height:auto}
+.circ svg{position:absolute;left:14px;top:14px;width:calc(100% - 28px);height:calc(100% - 28px)}
+.circ .wedge{fill:rgba(255,201,77,0);cursor:pointer;transition:fill .3s}
+.circ .wedge:hover{fill:rgba(255,201,77,.18)}
+.circ .wedge.on{fill:rgba(255,201,77,.5)}
+.circ .note{position:absolute;left:8px;bottom:8px;width:150px;background:#c9ccce;color:#1a1a1a;font-size:12.5px;font-weight:600;line-height:1.3;padding:8px 10px;border-radius:4px;transition:.3s}
+.circ .note.on{background:var(--coral);color:#fff;transform:scale(1.06)}
+.circ-cap{margin-top:14px;font-size:22px;color:var(--ink);min-height:34px}
+.circ-cap b{color:var(--accent);font-size:26px;margin-right:8px}
+
+/* ==========================================================================
+   But / therefore
+   ========================================================================== */
+.bt-grid{grid-template-columns:1fr 560px;gap:60px;align-items:start}
+.bt-grid li{font-size:25px}
+.rule-img{display:block;width:430px;height:auto;border-radius:10px;box-shadow:0 18px 40px rgba(0,0,0,.4)}
+.rule[hidden],.rule-img[hidden]{display:none}
+.rule{width:430px;background:#f1ede3;color:#222;border-radius:14px;padding:30px 32px;font-family:var(--serif)}
+.rule h4{font-family:var(--serif);font-size:24px;border-bottom:1px solid #c8c1ae;padding-bottom:10px;margin-bottom:16px}
+.rule p{color:#2a2a2a;font-size:20px;line-height:1.45;margin-bottom:12px}
+.rule .k{font-family:var(--sans);font-weight:800;color:#c0392b;letter-spacing:.02em;transition:color .3s}
+.rule.andthen .k{color:#9a9a9a}
+.toggle{display:flex;align-items:center;gap:14px;margin-top:20px;font-size:19px;color:var(--muted);cursor:pointer;user-select:none}
+.toggle .sw{width:56px;height:30px;border-radius:15px;background:var(--line);position:relative;transition:.3s}
+.toggle .sw::after{content:"";position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.3s var(--ease)}
+.toggle.on .sw{background:var(--coral)}.toggle.on .sw::after{transform:translateX(26px)}
+.hole{margin-top:14px;font-size:20px;color:var(--coral);font-weight:600;opacity:0;transition:.3s;min-height:30px}
+.hole.show{opacity:1}
+
+/* ==========================================================================
+   LLM pipeline
+   ========================================================================== */
+.pipe{display:flex;align-items:center;gap:26px;margin-top:40px}
+.pipe .box{flex:1;border-radius:20px;padding:26px;min-height:190px}
+.pipe .box h3{font-size:24px;margin-bottom:10px;font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+.pipe .chat{background:var(--sand);color:#2a2410}
+.pipe .chat h3{color:#2a2410}
+.pipe .chat p,.pipe .llm p,.pipe .dlg p{font-size:19px;line-height:1.4;color:inherit}
+.pipe .llm{background:var(--blue);color:#fff}
+.pipe .dlg{background:#fff;color:#1a1a1a}
+.pipe .wire{width:80px;height:6px;border-radius:3px;background:var(--line);position:relative;overflow:hidden}
+.pipe .wire::after{content:"";position:absolute;top:0;bottom:0;width:30px;background:var(--accent);animation:flow 1.4s linear infinite}
+@keyframes flow{from{left:-30px}to{left:100%}}
+.forex{font-size:44px;font-weight:700;text-align:right;margin-top:44px;padding-right:140px;color:var(--accent)}
+
+/* ==========================================================================
+   Sample scene demo
+   ========================================================================== */
+#s-sample{padding-top:84px}
+.demo{display:grid;grid-template-columns:680px 1fr;gap:40px;margin-top:6px;position:relative}
+.script{background:#fff;color:#1a1a1a;border-radius:6px;padding:28px 32px;min-height:610px}
+.script p{color:#1a1a1a;font-size:21px;line-height:1.45;margin-bottom:16px;font-weight:400}
+.script p b{color:#1a1a1a}
+.script .gen{margin-left:40px;padding-left:16px;border-left:4px solid var(--blue);position:relative}
+.script .gen .tagl{position:absolute;right:0;top:-24px;font-family:var(--mono);font-size:12px;color:var(--blue);letter-spacing:.1em;text-transform:uppercase}
+.side{display:flex;flex-direction:column;gap:24px}
+.chatbox{background:var(--sand);border:5px solid var(--blue);border-radius:4px;padding:22px 24px;color:#222;position:relative}
+.chatbox h4{position:absolute;top:-44px;left:0;font-size:26px;color:var(--ink)}
+.chatbox p{color:#222;font-size:20px;margin-bottom:10px;line-height:1.4}
+.chatbox p b{color:#222}
+.thumb-up{display:inline-block;margin-left:6px;font-size:22px;opacity:0;transform:scale(.3);transition:.4s cubic-bezier(.3,1.6,.5,1)}
+.thumb-up.shown{opacity:1;transform:none}
+.thinks{display:flex;gap:20px;align-items:flex-start}
+.thinks .lbl{width:190px;font-size:20px;font-weight:600;line-height:1.3;padding-top:20px}
+.thinks .lbl::after{content:" →";color:var(--coral);font-size:30px}
+.llmbox{flex:1;background:var(--blue);color:#fff;border-radius:4px;padding:22px 24px;font-size:20px;line-height:1.45;min-height:200px}
+.llmbox p{color:#fff;font-size:20px;margin-bottom:12px}
+.llmbox .cursor{display:inline-block;width:10px;height:22px;background:#fff;vertical-align:-3px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.demo-ctl{position:absolute;right:110px;top:92px;display:flex;gap:10px}
+.demo-ctl .btn{font-size:17px;padding:10px 18px}
+
+/* ==========================================================================
+   Character
+   ========================================================================== */
+.char-head{display:flex;align-items:center;gap:40px;margin-bottom:26px}
+.char-head .bw{font-size:70px;font-weight:900;color:var(--coral);line-height:1}
+.char-head p{font-size:24px;max-width:900px}
+.dossier{display:grid;grid-template-columns:1fr 380px;gap:44px;align-items:center}
+.file{background:#e9dfc6;color:#2a2418;border-radius:4px 16px 16px 16px;padding:28px 34px;position:relative;box-shadow:0 18px 40px rgba(0,0,0,.4)}
+.file::before{content:"CHARACTER PROFILE";position:absolute;top:-30px;left:0;background:#e9dfc6;padding:6px 18px;border-radius:8px 8px 0 0;
+  font-family:var(--mono);font-size:13px;letter-spacing:.14em;color:#6b5c36}
+.file p{color:#2a2418;font-size:18.5px;line-height:1.48;margin-bottom:12px;font-weight:400}
+.file p b{color:#2a2418;text-decoration:underline;text-underline-offset:3px}
+.file .name{font-family:var(--serif);font-size:34px;font-weight:700;margin-bottom:8px}
+.margin-note{font-size:26px;font-weight:600;line-height:1.4;color:var(--ink)}
+.margin-note::before{content:"← ";color:var(--accent)}
+
+/* ==========================================================================
+   Last / refs
+   ========================================================================== */
+.last-grid{display:grid;grid-template-columns:1fr 70px 1fr;gap:20px;align-items:end;margin-top:34px}
+.clip h3{text-align:center;font-size:28px;margin-bottom:14px}
+.clip.sol h3{color:var(--accent)}
+.clip video{display:block;width:100%;aspect-ratio:854/480;object-fit:cover;border-radius:14px;background:#000;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+.last-grid .arr{font-size:60px;color:var(--accent);text-align:center;padding-bottom:110px}
+.refs{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.ref{display:block;background:var(--panel-2);border:1px solid var(--line);border-radius:16px;padding:22px 26px;text-decoration:none;color:var(--ink);transition:.2s}
+a.ref:hover{border-color:var(--accent);transform:translateY(-3px)}
+.ref small{display:block;font-family:var(--mono);font-size:13px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px}
+.ref b{font-size:21px;font-weight:600;line-height:1.3;display:block}
+.ref span{font-size:16px;color:var(--muted);display:block;margin-top:6px;word-break:break-all}
+
+/* ==========================================================================
+   Overlays: story map + help
+   ========================================================================== */
+.overlay{position:fixed;inset:0;z-index:100;background:rgba(10,13,16,.94);backdrop-filter:blur(6px);display:none;overflow:auto;padding:50px 60px}
+.overlay.on{display:block;animation:fade .3s}
+@keyframes fade{from{opacity:0}}
+.overlay h2{font-size:40px;margin-bottom:6px}
+.overlay .hint{color:var(--muted);font-size:18px;margin-bottom:30px}
+.overlay .close{position:fixed;top:24px;right:30px;font-size:16px;font-family:var(--mono);border:1px solid var(--line);border-radius:999px;padding:8px 16px;color:var(--muted)}
+.overlay .close:hover{color:var(--ink);border-color:var(--accent)}
+.map{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:26px 18px;align-items:start;padding-bottom:20px}
+.map .act{min-width:0}
+.map .act h4{min-height:42px;font-family:var(--mono);font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.map .node{display:block;width:100%;text-align:left;padding:10px 12px;margin-bottom:8px;border-radius:10px;background:var(--panel-2);border:1px solid var(--line);font-size:15px;line-height:1.3;transition:.2s;position:relative}
+.map .node small{font-family:var(--mono);color:var(--muted);font-size:11px;margin-right:6px}
+.map .node:hover{border-color:var(--accent)}
+.map .node.cur{background:var(--accent);color:#141414;border-color:var(--accent)}
+.map .node.cur small{color:#5c4a17}
+.map .node.seen::after{content:"✓";position:absolute;right:10px;top:9px;font-size:12px;color:var(--teal)}
+.map .node.detour{margin-left:22px;border-style:dashed;border-color:var(--coral);width:calc(100% - 22px)}
+.map .node.detour::before{content:"↳";position:absolute;left:-20px;top:9px;color:var(--coral)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:14px 26px;font-size:20px;max-width:620px}
+.keys kbd{font-family:var(--mono);font-size:15px;background:var(--panel-2);border:1px solid var(--line);border-bottom-width:3px;border-radius:8px;padding:4px 10px;color:var(--ink);white-space:nowrap}
+
+/* ==========================================================================
+   PDF export (index.html?pdf): every slide becomes one 1600x900 page
+   ========================================================================== */
+@page{size:1600px 900px;margin:0}
+html.pdf *{-webkit-print-color-adjust:exact;print-color-adjust:exact;animation:none!important;transition:none!important;
+  box-shadow:none!important;text-shadow:none!important;filter:none!important;backdrop-filter:none!important}
+html.pdf,html.pdf body{height:auto;overflow:visible;background:var(--panel)}
+.pdf .stage{position:static;transform:none!important;width:1600px;height:auto;border-radius:0;box-shadow:none;overflow:visible;background:none}
+.pdf .stage > .chrome,.pdf .navbtn,.pdf .progress,.pdf .overlay{display:none!important}
+.pdf .slide{position:relative!important;width:1600px;height:900px;opacity:1!important;visibility:visible!important;transform:none!important;
+  break-after:page;page-break-after:always;overflow:hidden;background:var(--panel)}
+.pdf .slide:last-child{break-after:auto;page-break-after:auto}
+.pdf .tree path.lit,.pdf .dg line,.pdf .dg path{stroke-dashoffset:0}
+.pdf .tree circle.lit{opacity:1}
+.pdf #s-title .start,.pdf .tree2 .hint,.pdf .demo-ctl,.pdf .circ-cap,.pdf .llmbox .cursor{display:none}
+.pdf .vid-foot{padding-right:0}
+.pdf-chrome{position:absolute;left:0;right:0;top:0;height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 40px;
+  font-family:var(--mono);font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);z-index:20}
+.pdf-chrome b{color:var(--accent);font-weight:600}
+.pdf-vid{position:absolute;inset:0;display:block;background:#000}
+.pdf-vid img,.pdf-clip img{display:block;width:100%;height:100%;object-fit:contain}
+.pdf-play{position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;background:var(--accent);
+  box-shadow:0 10px 40px rgba(0,0,0,.55);display:grid;place-items:center}
+.pdf-play::after{content:"";border-left:40px solid #141414;border-top:25px solid transparent;border-bottom:25px solid transparent;margin-left:12px}
+.pdf-watch{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);white-space:nowrap;background:rgba(10,13,16,.82);color:var(--ink);
+  padding:10px 22px;border-radius:999px;font-size:21px;font-weight:600;border:1px solid var(--accent)}
+.pdf-clip{position:relative;display:block;aspect-ratio:854/480;border-radius:14px;overflow:hidden;background:#000;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+.pdf-clip img{object-fit:cover}
+a.btn{text-decoration:none}
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+
+  <div class="chrome">
+    <div class="act" id="actLabel"></div>
+    <div class="tools">
+      <button id="mapBtn" title="Story map (M)">Story map</button>
+      <button id="helpBtn" title="Keys (?)">?</button>
+      <button id="fsBtn" title="Fullscreen (F)">⛶</button>
+      <span id="counter" style="padding:6px 4px"></span>
+    </div>
+  </div>
+
+  <!-- ===================================================== OPENING -->
+  <section class="slide" id="s-title" data-act="0" data-title="Title">
+    <div class="tree" aria-hidden="true">
+      <svg viewBox="0 0 640 900" id="titleTree"></svg>
+    </div>
+    <div class="slash"></div>
+    <div class="left">
+      <div class="kicker">A lecture</div>
+      <h1>Branching <span class="amp">&amp;</span> Collaborative<br>Narrative Storytelling</h1>
+      <div class="start">
+        <button class="btn solid" data-go="next">Begin the story →</button>
+        <button class="btn ghost" data-open="map">Open the story map</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== ACT I -->
+  <section class="slide" id="s-what" data-act="1" data-title="What is branching narrative?">
+    <h2>What is branching narrative or choice making storytelling?</h2>
+    <div class="cols def-grid">
+      <div class="mode-text">
+        <p>Interactive storytelling is a style where the reader or player takes on the role of the main character and makes key decisions that change the plot and lead to different endings</p>
+        <p>A <span data-mode="branch">branching narrative offers decisions that lead to different authored story paths or states</span>. Changes may affect events, relationships, access to information, or the ending. A <span data-mode="foldback">foldback structure allows branches to rejoin a common storyline</span>. A <span data-mode="stateful">stateful structure can remember earlier actions and change later dialogue or opportunities without producing a separate scene for every choice</span>.</p>
+      </div>
+      <div>
+        <div class="tabs" id="modeTabs">
+          <button data-mode="branch" class="on">Branching</button>
+          <button data-mode="foldback">Foldback</button>
+          <button data-mode="stateful">Stateful</button>
+        </div>
+        <div class="diagram">
+          <svg viewBox="0 0 560 330">
+            <g class="dg on" data-mode="branch">
+              <line x1="40" y1="165" x2="180" y2="90"/><line x1="40" y1="165" x2="180" y2="240"/>
+              <line x1="180" y1="90" x2="330" y2="45"/><line x1="180" y1="90" x2="330" y2="135"/>
+              <line x1="180" y1="240" x2="330" y2="195"/><line x1="180" y1="240" x2="330" y2="285"/>
+              <line x1="330" y1="45" x2="470" y2="45"/><line x1="330" y1="135" x2="470" y2="135"/>
+              <line x1="330" y1="195" x2="470" y2="195"/><line x1="330" y1="285" x2="470" y2="285"/>
+              <circle cx="40" cy="165" r="13"/><circle cx="180" cy="90" r="13"/><circle cx="180" cy="240" r="13"/>
+              <circle cx="330" cy="45" r="11"/><circle cx="330" cy="135" r="11"/><circle cx="330" cy="195" r="11"/><circle cx="330" cy="285" r="11"/>
+              <circle cx="470" cy="45" r="9"/><circle cx="470" cy="135" r="9"/><circle cx="470" cy="195" r="9"/><circle cx="470" cy="285" r="9"/>
+              <text x="488" y="50">END A</text><text x="488" y="140">END B</text><text x="488" y="200">END C</text><text x="488" y="290">END D</text>
+              <text x="10" y="200">START</text>
+            </g>
+            <g class="dg" data-mode="foldback">
+              <line x1="40" y1="165" x2="150" y2="80"/><line x1="40" y1="165" x2="150" y2="250"/>
+              <line x1="150" y1="80" x2="270" y2="165"/><line x1="150" y1="250" x2="270" y2="165"/>
+              <line x1="270" y1="165" x2="390" y2="80"/><line x1="270" y1="165" x2="390" y2="250"/>
+              <line x1="390" y1="80" x2="510" y2="165"/><line x1="390" y1="250" x2="510" y2="165"/>
+              <circle cx="40" cy="165" r="13"/><circle cx="150" cy="80" r="12"/><circle cx="150" cy="250" r="12"/>
+              <circle cx="270" cy="165" r="15"/><circle cx="390" cy="80" r="12"/><circle cx="390" cy="250" r="12"/><circle cx="510" cy="165" r="15"/>
+              <text x="232" y="205">REJOIN</text><text x="474" y="205">REJOIN</text><text x="10" y="200">START</text>
+            </g>
+            <g class="dg" data-mode="stateful">
+              <line x1="40" y1="165" x2="520" y2="165"/>
+              <path d="M140 165 C 160 90, 200 90, 220 165"/>
+              <circle cx="40" cy="165" r="13"/><circle cx="140" cy="165" r="13"/><circle cx="260" cy="165" r="13"/>
+              <circle cx="380" cy="165" r="13" class="changed"/><circle cx="520" cy="165" r="13"/>
+              <circle r="8" class="mem"><animateMotion dur="3.2s" repeatCount="indefinite" path="M140 165 L380 165"/></circle>
+              <text x="96" y="210">CHOICE MADE</text><text x="320" y="120">REMEMBERED HERE:</text><text x="320" y="138">DIALOGUE CHANGES</text>
+              <text x="10" y="200">START</text>
+            </g>
+          </svg>
+          <div class="cap" id="modeCap">One decision, many authored paths, many endings.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-history" data-act="1" data-title="Where does it come from? History">
+    <h2>Where does it come from? History</h2>
+    <div class="timeline3">
+      <div class="work step">
+        <div class="cat">Novels</div>
+        <img class="poster" data-tilt src="assets/p33-consider-the-consequences.png" alt="Consider the Consequences cover">
+        <p>One of the first American novels — “which included 43 alternative endings, empowers the reader to decide the fates of Helen Rogers and her suitors Jed Harringdale and Saunders Mead.”</p>
+        <div class="year">1930</div>
+      </div>
+      <div class="work step">
+        <div class="cat">Films</div>
+        <img class="poster" data-tilt src="assets/p33-kinoautomat.png" alt="Kinoautomat poster">
+        <p>“World's first interactive movie. At nine points during the film the action stops and a moderator appears on stage to ask the audience to choose between two scenes; following an audience vote, the chosen scene is played”</p>
+        <div class="year">1967</div>
+      </div>
+      <div class="work step">
+        <div class="cat">Video Games</div>
+        <img class="poster" data-tilt src="assets/p33-colossal-cave-adventure.png" alt="Colossal Adventure box and cassette">
+        <p>Text based interactive game “It allowed player actions and typed commands to directly alter how the cave exploration and narrative unfolded.”</p>
+        <div class="year">1976</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-modern" data-act="1" data-title="Modern Examples">
+    <h2>Modern Examples</h2>
+    <div class="timeline3" style="margin-top:0">
+      <div class="work step">
+        <div class="cat">Video Game</div>
+        <img class="poster" data-tilt src="assets/p34-detroit-become-human.png" alt="Detroit: Become Human cover">
+        <p>Interactive adventure game where the player's choices affect the course and outcome of the story.</p>
+      </div>
+      <div class="work step">
+        <div class="cat">Thriller Film</div>
+        <img class="poster" data-tilt src="assets/p34-bandersnatch.png" alt="Black Mirror: Bandersnatch poster">
+        <p>In Bandersnatch, viewers make decisions for the main character, the young programmer Stefan Butler, who is adapting a fantasy <a href="https://en.wikipedia.org/wiki/Gamebook" target="_blank" rel="noopener">gamebook</a> into a video game in 1984.</p>
+      </div>
+      <div class="work step">
+        <div class="cat">Serial Drama</div>
+        <img class="poster" data-tilt src="assets/p34-whispers.png" alt="Whispers poster">
+        <p>Detective Marcus Kent solves crimes with help from the whispers in his head — voices that are, in fact, the live prompts of a theater full of strangers, collated by AI into a single one-night-only mystery that has never been told before and will never be told the same way again.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== ACT II -->
+  <section class="slide" id="s-why" data-act="2" data-title="Why Branching storytelling?">
+    <h2>Why Branching storytelling?</h2>
+    <div class="triad"><span>Autonomy,</span><span>Connection,</span><span>Satisfaction.</span></div>
+    <div class="quotes">
+      <div class="quote step"><div class="who">Janet Murray</div><p>Janet Murray’s influential account connects agency with meaningful action and perceivable results.</p></div>
+      <div class="quote step"><div class="who">Noah Wardrip-Fruin</div><p>Wardrip-Fruin also details: <q>Agency arises through the relationship between what a player wants to do and what the system supports.</q></p></div>
+      <div class="quote step"><div class="who">Ryan, Rigby &amp; Przybylski</div><p>When conducting studies of what makes games satisfying, Ryan, Rigby, and Przybylski conclude: <q>enjoyment and motivation to play was largely determined by letting people make self-endorsed decisions, understand their effect and form relationships</q> (either with mechanics that a user can interact with or relationships within the game’s story).</p></div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-loop" data-act="2" data-title="The agency loop">
+    <div class="loop" id="loop">
+      <svg viewBox="0 0 1180 560">
+        <path class="ring" id="ringPath" d="M200 110 H980 Q1060 110 1060 190 V370 Q1060 450 980 450 H200 Q120 450 120 370 V190 Q120 110 200 110 Z"/>
+        <path class="arrow" d="M520 100 H660 M640 84 L660 100 L640 116"/>
+        <path class="arrow" d="M1000 220 V340 M984 320 L1000 340 L1016 320"/>
+        <path class="arrow" d="M660 460 H520 M540 444 L520 460 L540 476"/>
+        <path class="arrow" d="M180 340 V220 M164 240 L180 220 L196 240"/>
+        <circle r="10" class="spark"><animateMotion dur="7s" repeatCount="indefinite"><mpath href="#ringPath"/></animateMotion></circle>
+      </svg>
+      <div class="node n1 hot" data-i="0">Choice (agency) provides feedback</div>
+      <div class="node n2" data-i="1">Feedback provides interest</div>
+      <div class="node n3" data-i="2">Interest provides connection</div>
+      <div class="node n4" data-i="3">Connection drives the desire to choose</div>
+    </div>
+  </section>
+
+  <!-- ===================================================== ACT III -->
+  <section class="slide" id="s-bs-video" data-act="3" data-title="Example: Bandersnatch">
+    <div class="vid-wrap">
+      <div class="vid-head"><div><div class="kicker" style="margin:0 0 6px">Example:</div><h2>Sample: Bandersnatch</h2></div></div>
+      <div class="video" data-video="bandersnatchFirstChoice"></div>
+      <div class="vid-foot"><span>The first choice of the experience</span><span class="yt-link"></span></div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-cereal" data-act="3" data-title="Bandersnatch Cereal Scene">
+    <h2 style="margin-bottom:8px">Bandersnatch Cereal Scene</h2>
+    <p class="sub" style="margin-top:0">What about this scene?</p>
+    <div class="cols cereal-grid">
+      <div>
+        <p class="step">So why make the audience choose cereals? What does it mean? What impact does it have on the story?</p>
+        <p class="step">To save you suspense, it doesn’t have any meaningful effect on the story. However it does have a purpose:</p>
+        <p class="step">Creator Charlie Brooker designed it as a <b>low-stakes, introductory choice</b> to help acclimate viewers to the interactive "choose-your-own-adventure" mechanic right at the start of the film.</p>
+        <p class="step">So it creates an important set up for the rest of the experience to show you what kind of choices you’ll be expected to make, yet <b>HOW</b> these choices will impact the narrative will be shown later on...</p>
+      </div>
+      <div class="choice-box" id="cereal">
+        <div class="q">Try it — pick a cereal</div>
+        <div class="timer"><i></i></div>
+        <div class="choices"><button>Sugar Puffs</button><button>Frosties</button></div>
+        <div class="verdict"></div>
+      </div>
+    </div>
+    <div class="branch-prompt step">
+      <span class="lbl">Choose your path</span>
+      <button class="btn ghost" data-go="s-bs-meta">↯ Detour: time to get meta</button>
+      <button class="btn solid" data-go="next">Continue to Detroit: Become Human →</button>
+    </div>
+  </section>
+
+  <section class="slide" id="s-bs-meta" data-act="3" data-title="Bonus: time to get meta" data-detour="s-cereal">
+    <div class="vid-wrap">
+      <div class="vid-head"><div><div class="kicker" style="margin:0 0 6px">Example Time: <span class="pill detour-badge" style="margin-left:10px">Optional detour</span></div><h2>Sample: Bandersnatch</h2></div></div>
+      <div class="video" data-video="bandersnatchMeta"></div>
+      <div class="vid-foot"><span>You let Stefan know about the game...time to get meta!</span>
+        <span style="display:flex;gap:16px;align-items:center"><span class="yt-link"></span><button class="btn solid" data-go="next" style="font-size:17px;padding:10px 18px">Back to the main path →</button></span></div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-dbh-video" data-act="3" data-title="Example: Detroit Become Human">
+    <div class="vid-wrap">
+      <div class="vid-head"><div><div class="kicker" style="margin:0 0 6px">Example:</div><h2>Sample: Detroit Become Human</h2></div></div>
+      <div class="video" data-video="detroitHank"></div>
+      <div class="vid-foot"><span>First meeting of the android and Hank.</span><span class="yt-link"></span></div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-hank" data-act="3" data-title="Detroit Become Human Meeting Hank">
+    <h2 style="margin-bottom:6px">Detroit Become Human Meeting Hank</h2>
+    <p class="sub" style="margin-top:0;margin-bottom:22px">What about this scene?</p>
+    <div class="cols hank-grid">
+      <div>
+        <p class="step">This scene provides a plethora of options for users. <b>2 tentpole decision points</b>, each with several option paths to explore</p>
+        <p class="step">No matter how you answer tentpole choice 01 you will make your way to tentpole choice 02.</p>
+        <p class="step">What matters is the characters. First impressions. Whichever option you choose will determine how much more of the characters you get to see.</p>
+        <p class="step">It also shows some options are better than others, such as immediately making things tense with Hank if you pick the more aggressive options.</p>
+        <p class="step">Tentpole choice 2 is the most impactful as it still gives the user an option to choose what kind of impression to make on Hank, and how they progress through the scene.</p>
+        <p class="big step">Does Hank start with a bad, neutral or good impression of Connor?</p>
+        <p class="step">This has influence not only on gameplay but on the narrative choices that arise for the user in the future.</p>
+      </div>
+      <div class="tree2" id="hankTree"></div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-chase-video" data-act="3" data-title="Spicier Example: Detroit Become Human">
+    <div class="vid-wrap">
+      <div class="vid-head"><div><div class="kicker" style="margin:0 0 6px">Spicier Example:</div><h2>Sample: Detroit Become Human</h2></div></div>
+      <div class="video" data-video="detroitChase"></div>
+      <div class="vid-foot"><span>An action scene with heavier consequences than just conversation.</span><span class="yt-link"></span></div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-chase" data-act="3" data-title="Detroit Become Human Chase Scene">
+    <h2 style="margin-bottom:6px">Detroit Become Human Chase Scene</h2>
+    <p class="sub" style="margin-top:0;margin-bottom:26px">What about this scene? So here are more consequential scenes right?</p>
+    <div class="outcomes">
+      <div class="outcome good step"><p>One option leads to a <b>positive relationship with Hank</b> but you let the suspect get away.</p></div>
+      <div class="outcome more step"><p>One option leads to a <b>negative relationship with Hank</b> but you get more information/more story.</p></div>
+      <div class="outcome over step"><p>One option leads to a <b>game over</b>.</p></div>
+    </div>
+    <p class="step" style="font-size:28px;text-align:center;color:var(--ink)">What do they all have in common vs just variations in dialogue?</p>
+    <div class="boom step">CONSEQUENCES!</div>
+    <p class="step" style="text-align:center;max-width:1200px;margin:0 auto">Conflict, Choices and Consequences are your bread and butter of branching narratives. Because in these stories you actually SEE the consequences of actions. The “what ifs, the what could have been.”</p>
+  </section>
+
+  <section class="slide" id="s-chase-q" data-act="3" data-title="What choices bring to life">
+    <div class="kicker">Detroit Become Human Chase Scene</div>
+    <h2>Beyond simply providing agency to the user these highlight the role different choices make on narrative.</h2>
+    <p style="font-size:30px;margin-bottom:30px">It brings to life questions such as:</p>
+    <div class="cols" style="grid-template-columns:repeat(3,1fr);gap:28px">
+      <div class="card step"><p style="font-size:30px;font-family:var(--serif);font-style:italic;color:var(--ink)">Is Connor more than just a calculating Android focused on his mission?</p></div>
+      <div class="card step"><p style="font-size:30px;font-family:var(--serif);font-style:italic;color:var(--ink)">Can Hank learn to like Connor more than just being an android partner.</p></div>
+      <div class="card step"><p style="font-size:30px;font-family:var(--serif);font-style:italic;color:var(--ink)">Is Connor useless.</p></div>
+    </div>
+  </section>
+
+  <!-- ===================================================== ACT IV -->
+  <section class="slide" id="s-when" data-act="4" data-title="When would you create branching narratives?">
+    <h2>When would you create branching or interactive narratives?</h2>
+    <div class="tabset">
+      <div class="tablist" id="whenTabs">
+        <button class="on"><small>01</small>Allowing an audience to explore</button>
+        <button><small>02</small>Interest in exploring a specific mechanic</button>
+        <button><small>03</small>One story, multiple perspectives.</button>
+      </div>
+      <div class="tabpanes">
+        <div class="tabpane on">
+          <p>A branching scenario can let people compare what changes under different decisions. For training or learning, combine the experience with reflection on why outcomes occurred.</p>
+          <p>Maybe you want to see what choices a viewer/audience might make? You might be interested in what kind of moral dilemmas or pathways they might take, to let them take characters and environments in their own direction.</p>
+          <p>This relates to the <b>“sandbox”</b> way of thinking. Meaning you provide the environment and tools for people engaging to create their own stories or own way of engaging with the media.</p>
+        </div>
+        <div class="tabpane">
+          <p>Maybe you’re interested in basic conversation exploration letting users determine if the character is mean or rude or sweet and kind with different conversation.</p>
+          <p>Or maybe you’re interested in a time travel mechanic and how the user might use that to affect the timeline of the story.</p>
+        </div>
+        <div class="tabpane">
+          <p>A question such as <b>“Whose account should I trust?”</b> can become a recurring action that organizes a work, rather than only a theme expressed in dialogue.</p>
+          <p>Maybe the way you look at a story changes how it appears to an audience rather than just being a linear perspective.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== ACT V -->
+  <section class="slide" id="s-however" data-act="5" data-title="HOWEVER">
+    <div>
+      <h1>HOWEVER</h1>
+      <p class="step">Our medium isn’t just about <span class="x">branching choices</span><br>or <span class="x">alternative dialogue</span></p>
+    </div>
+  </section>
+
+  <section class="slide" id="s-whispers" data-act="5" data-title="Whispers shapes whole conversations">
+    <div class="cols vs">
+      <div class="card">
+        <div class="kicker">Choose your own adventure</div>
+        <p>While a Choose your own adventure can change pathways and plot points.</p>
+        <div class="vis">
+          <svg class="mini-tree" viewBox="0 0 500 260" preserveAspectRatio="xMidYMid meet">
+            <path d="M40 130 L170 60 M40 130 L170 200 M170 60 L300 30 M170 60 L300 95 M170 200 L300 165 M170 200 L300 230 M300 30 L450 30 M300 95 L450 95 M300 165 L450 165 M300 230 L450 230"/>
+            <circle cx="40" cy="130" r="12"/><circle cx="170" cy="60" r="11"/><circle cx="170" cy="200" r="11"/>
+            <circle cx="300" cy="30" r="9"/><circle cx="300" cy="95" r="9"/><circle cx="300" cy="165" r="9"/><circle cx="300" cy="230" r="9"/>
+          </svg>
+        </div>
+      </div>
+      <div class="card step" style="border-color:var(--accent)">
+        <div class="kicker">Whispers</div>
+        <p>In Whispers, an audience can shape <span class="hl">whole conversations!</span></p>
+        <div class="vis convo">
+          <div class="bub c"><i class="skel" style="width:300px"></i></div>
+          <div class="bub a"><b>Audience</b> <i class="skel" style="width:160px"></i></div>
+          <div class="bub c"><i class="skel" style="width:240px"></i><i class="skel" style="width:180px"></i></div>
+          <div class="bub a"><b>Audience</b> <i class="skel" style="width:110px"></i></div>
+          <div class="bub c"><i class="skel" style="width:280px"></i></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-wh-video" data-act="5" data-title="Example: Detroit Pickford">
+    <div class="vid-wrap">
+      <div class="vid-head"><div><div class="kicker" style="margin:0 0 6px">Example:</div><h2>Sample: <s class="strike">Whispers</s> <span class="hl">Detroit Pickford</span></h2></div></div>
+      <div class="video" data-video="detroitPickford"></div>
+      <div class="vid-foot"><span>Okay not really whispers.</span><span class="yt-link"></span></div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-realtime" data-act="5" data-title="Real Time Audience engagement">
+    <h2 style="margin-bottom:16px">Real Time Audience engagement and story shaping:</h2>
+    <p style="font-size:23px;max-width:1340px">Our experience has a real time chat function where an audience has a limitless input with just a text box as to how they might shape the story. So beyond just a simple choice in narrative direction, we’re also allowing an audience to change the story.</p>
+    <div class="rt-field" id="rtField">
+      <div class="floaty" style="left:5%;top:12%">“They’re hungry for Pizza”</div>
+      <div class="floaty" style="left:40%;top:6%;animation-delay:-1.2s">“Make a Dinosaur appear!”</div>
+      <div class="floaty" style="left:68%;top:26%;animation-delay:-2.4s">“He’s secretly cheating on his wife!”</div>
+      <div class="floaty" style="left:14%;top:44%;animation-delay:-3.1s">“Send them on a vacation!”</div>
+      <div class="floaty" style="left:48%;top:42%;animation-delay:-.6s">“Start investigating bigfoot!”</div>
+      <form class="rt-form" id="rtForm" autocomplete="off">
+        <input id="rtInput" maxlength="60" placeholder="Type your own suggestion for the story…" aria-label="Your suggestion">
+        <button type="submit">Send</button>
+      </form>
+    </div>
+    <p class="step" style="font-size:27px;color:var(--ink);font-weight:400">But why would we do that? Why would we allow an audience to alter the perfectly crafted story that we’ve worked so hard to create?</p>
+  </section>
+
+  <section class="slide" id="s-connection" data-act="5" data-title="Agency can drive connection">
+    <h2>Agency can drive connection in a story</h2>
+    <div class="cols" style="grid-template-columns:repeat(3,1fr);gap:28px">
+      <div class="card step"><p>If you’re not just watching a story but able to actively participate, your connection with the story and its characters can be heightened</p></div>
+      <div class="card step"><p><b>Recognition.</b> An idea becomes more rewarding when the story visibly responds to it. The audience can connect a contribution with a consequence.</p></div>
+      <div class="card step"><p>Cooperative-game experiments show that common goals and interdependence can improve play experience and social bonds.</p></div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-no" data-act="5" data-title="Okay, but how do we do that?">
+    <h2 style="margin-bottom:8px">Okay, but how do we do that?</h2>
+    <p class="sub" style="margin-top:0">Does the audience just get to do whatever?</p>
+    <div class="cols no-grid">
+      <div class="stamp step">NO</div>
+      <div>
+        <p class="step">A viewer can offer a suspicion or question rather than sustain a full character performance</p>
+        <p class="step">The enjoyment is discovering what emerges from that encounter. A character with consistent motives gives the exchange something to push against.</p>
+        <p class="step">Can an audience have fun trying to get a character to say something that the story would normally never say? If the engine picks up something funny once. An audience might try to get it to say it again!</p>
+        <p class="warn step">Remember. Without a good system there won’t be good feedback and no feedback means no enjoyment!</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-systems" data-act="5" data-title="These types of systems already exist!">
+    <h2 style="margin-bottom:26px">These types of systems already exist!</h2>
+    <div class="cols sys">
+      <div class="card">
+        <img class="sys-img" src="assets/p53-mad-libs.png" alt="Mad Libs page: Our Cafeteria">
+        <h3>Mad Libs</h3>
+        <p>Is a classic phrasal template word game where one player prompts others to supply specific parts of speech or categories (such as nouns, verbs, adjectives, or exclamations) without revealing the story's context</p>
+        <form class="madlib" id="madlib" autocomplete="off">
+          <div class="row">
+            <label>An adjective<input name="a" placeholder="soggy"></label>
+            <label>A place<input name="b" placeholder="swamp"></label>
+            <label>Something scary<input name="c" placeholder="clowns"></label>
+          </div>
+          <div class="out" id="madOut">Fill in the blanks without peeking at the story…</div>
+          <div style="margin-top:10px"><button type="submit">Reveal the story</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <img class="sys-img dark" src="assets/p53-quiplash.png" alt="Quiplash on Jackbox.tv">
+        <h3>Audience Party Games like Jackbox.tv (Quiplash)</h3>
+        <p>Players contribute answers; other players and the audience vote. The set up is there for people to fill in the gaps. This inspires people to play to the audience in the room you’re participating in.</p>
+        <p>It also has a voting system that is similar to the peer to peer feedback system that’s similar to Pickford.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== ACT VI -->
+  <section class="slide" id="s-recipe" data-act="6" data-title="The recipe: Story, Characters, Environment">
+    <h2>What is the recipe then for a branching narrative with Pickford and AI</h2>
+    <div class="cols recipe">
+      <div class="ingredient step"><div class="num">1</div><h3>Story</h3>
+        <p>This is our roadmap. This is what gives us the canvas to work on but it also gives what the audience puts into the experience meaning.</p>
+        <p class="note">Note: Story is different than PLOT. Plot is WHAT happens, story is WHY it happens.</p></div>
+      <div class="ingredient step"><div class="num">2</div><h3>Characters</h3>
+        <p>Characters are like the audience's window into the story/world, but also good characters have personality, quirks, relatable characteristics.</p>
+        <p class="note">However if the audience can influence character dialogue because the audience is influencing the conversations we don’t want them to completely change our characters and make them inconsistent.</p></div>
+      <div class="ingredient step"><div class="num">3</div><h3>Environment</h3>
+        <p>Where is this taking place? Is our environment conducive to changing? Do they need to be consistent or can the audience influence it?</p></div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-tent-intro" data-act="6" data-title="How to set up the Story/Plot">
+    <h2 style="margin-bottom:10px">How to set up the Story/Plot</h2>
+    <p class="sub" style="margin-top:0">Plot “Tentpoles”</p>
+    <ul class="clean" style="max-width:1300px">
+      <li class="step">Plot tentpoles are things that <b>NEED</b> to happen to maintain the overall story. These tentpoles are in here because if one was removed then the story would either not make sense or it would be clear something would be missing.</li>
+      <li class="step">So no matter what happens or what decisions an audience member makes we have to navigate the scene to get us to these plot points.</li>
+      <li class="step">These can be written as individual Scenes to which an audience can help fill in the details of what actually happens in those scenes.</li>
+    </ul>
+  </section>
+
+  <section class="slide" id="s-tentpoles" data-act="6" data-title="Plot tentpoles timeline">
+    <h2 style="margin-bottom:36px;font-size:48px">Plot “Tentpoles”</h2>
+    <div class="posts tp-flags" id="tpPosts"></div>
+  </section>
+
+  <section class="slide" id="s-scenes" data-act="6" data-title="Take it Scene by Scene">
+    <h2 style="margin-bottom:6px;font-size:46px">Take it Scene by Scene</h2>
+    <div class="kicker" style="margin-bottom:10px">Scene Crafting</div>
+    <ul class="clean" style="max-width:1380px">
+      <li style="font-size:21px;margin-bottom:6px">To craft your scenes, it’s not so different than crafting your story tentpoles but at a lower level.</li>
+      <li style="font-size:21px;margin-bottom:6px">There are certain things your scene MUST move forward with, however this is where we can start letting the audience fill in the gaps with some of their own story.</li>
+      <li style="font-size:21px;margin-bottom:6px">Because in your tentpoles you can help you start to identify where audience input can come into play OR where branching decisions start to form.</li>
+    </ul>
+    <div class="posts scene-posts" id="scPosts" style="margin-top:165px"></div>
+  </section>
+
+  <section class="slide" id="s-circle" data-act="6" data-title="Story Guides: the Story Circle">
+    <div class="cols circle-grid">
+      <div>
+        <h2 style="font-size:60px;margin-bottom:10px">STORY GUIDES</h2>
+        <div class="kicker">Scene Crafting</div>
+        <ul class="clean">
+          <li>Before you start thinking about how an audience plays into a scene. Here’s how you think about your tentpoles and their purpose.</li>
+          <li>Film/story crafting can be boiled down into something often coined as the “story circle”</li>
+          <li>This is a helpful template to make sure your scenes are engaging, add to your narrative, keep the stakes up in your story and challenge your characters which makes an interesting narrative.</li>
+        </ul>
+        <p class="muted" style="font-size:20px;margin-top:14px">When stuck on what to write or how to move a story forward. Reference back to this and see if your scene is missing anything.</p>
+      </div>
+      <div>
+        <div class="circ" id="circ">
+          <img src="assets/p57-story-circle.png" alt="Dan Harmon’s Story Circle Structure">
+          <svg viewBox="0 0 799 753" id="circSvg"></svg>
+          <div class="note" id="circNote">Sometimes they DON’T get what they desired but they can still pay a cost/have it move them forward</div>
+        </div>
+        <div class="circ-cap" id="circCap"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-but" data-act="6" data-title="Story Guides: BUT / THEREFORE">
+    <div class="cols bt-grid">
+      <div>
+        <h2 style="font-size:60px;margin-bottom:10px">STORY GUIDES</h2>
+        <h3 style="font-size:32px;margin-bottom:22px">Is my narrative interesting?</h3>
+        <ul class="clean">
+          <li>Another helpful method is the <b>BUT/THEREFORE</b> technique.</li>
+          <li>If your story can be told in this sequence where:<br><span class="hl">x happens therefore y happens but z happens therefore u happens but...</span></li>
+          <li>If telling it you utter: <b>“And then”</b></li>
+          <li>Then you’ve got a hole in your plot that doesn’t drive it forward.</li>
+        </ul>
+      </div>
+      <div>
+        <img class="rule-img" id="ruleImg" src="assets/p58-rule-in-action.png" alt="The Rule in Action: an investigator finds a matchbook from a local club">
+        <div class="rule andthen" id="rule" hidden>
+          <h4>The Rule in Action — with “and then”</h4>
+          <p>“An investigator finds a matchbook from a local club...”</p>
+          <p><span class="k">...AND THEN</span> they go to the club to question the owner.</p>
+          <p><span class="k">...AND THEN</span> they arrive to find the owner dead in the alley.</p>
+          <p><span class="k">...AND THEN</span> the investigator has to flee before the police assume they are the killer.</p>
+          <p><span class="k">...AND THEN</span> someone has slashed their tires.</p>
+        </div>
+        <div class="toggle" id="andThen"><span class="sw"></span>Tell it with “and then” instead</div>
+        <div class="hole" id="hole">Now nothing pushes the plot forward. That’s the hole.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-llm" data-act="6" data-title="Turning chat into dialogue">
+    <h2 style="max-width:1380px">Okay okay okay. But HOW are we taking an audience input via a chat and turning it into dialogue for the characters?</h2>
+    <p class="step" style="font-size:32px;color:var(--accent);font-weight:600">I’m so glad you asked!</p>
+    <ul class="clean" style="margin-top:18px">
+      <li class="step">This is where our LLM friends come along and help us!</li>
+      <li class="step">You see, we can feed the chat into LLM’s in the backend to have them coordinate all kinds of information for us.</li>
+    </ul>
+    <div class="pipe step">
+      <div class="box chat"><h3>Chat</h3><p>Audience input</p></div>
+      <div class="wire"></div>
+      <div class="box llm"><h3>LLM</h3><p>Coordinates the information in the backend</p></div>
+      <div class="wire"></div>
+      <div class="box dlg"><h3>Dialogue</h3><p>For the characters</p></div>
+    </div>
+    <div class="forex step">For Example...</div>
+  </section>
+
+  <section class="slide" id="s-sample" data-act="6" data-title="Sample Scene (live demo)">
+    <h2 style="font-size:44px;margin-bottom:46px">Sample Scene:</h2>
+    <div class="demo-ctl">
+      <button class="btn solid" id="playDemo">▶ Play the scene</button>
+      <button class="btn ghost" id="resetDemo">Reset</button>
+    </div>
+    <div class="demo">
+      <div class="script">
+        <p><b>Father:</b> “Are you excited to move into the new house?”</p>
+        <p><b>Daughter:</b> “No, it’s scary I want our old house!”</p>
+        <p><b>Father:</b> “What it’s not scary! When I was your age...”</p>
+        <div class="gen step" data-demo="5"><span class="tagl">LLM-generated</span>
+          <p><b>Father:</b> “We used to move igloos all the time! It was hard being an eskimo trying to find ice that didn’t melt all the time thanks to global warming! Besides the old house was scary too, it was haunted!”</p>
+          <p class="step" data-demo="6"><b>Daughter:</b> “THE OLD HOUSE WAS HAUNTED!”</p>
+        </div>
+      </div>
+      <div class="side">
+        <div class="chatbox" style="margin-top:44px"><h4>Chat:</h4>
+          <p class="step" data-demo="1"><b>Sam:</b> He looks like an eskimo.</p>
+          <p class="step" data-demo="2"><b>Jordan:</b> Jump out the window!</p>
+          <p class="step" data-demo="3"><b>Jackson:</b> You want the old house until you find out you’re moving cause it’s haunted <span class="thumb-up">👍 +1</span></p>
+        </div>
+        <div class="thinks step" data-demo="4">
+          <div class="lbl">What the LLM thinks/can do with this chat information</div>
+          <div class="llmbox" id="llmBox"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-character" data-act="6" data-title="Character Character Character">
+    <h2 style="margin-bottom:16px;font-size:46px">Character Character Character</h2>
+    <div class="char-head">
+      <div class="bw">BEWARE!</div>
+      <p>LLM’s are powerful and they can distill down chat information to generate new dialogue. HOWEVER, in order for it to not be totally random you want to have <b>STRONG CHARACTER PROFILES</b></p>
+    </div>
+    <div class="dossier">
+      <div class="file">
+        <div class="name">Remy Olof</div>
+        <p><b>Background:</b> Grew up with strict parents with high expectations and was never allowed to express the slightest disagreement or complaint. Complaints were met with punishments, so instead he stuffed his feelings down deep inside and was never able to learn how to properly communicate with people.</p>
+        <p>He does his best to be a wonderful father, however because he does not want to make his daughter’s life similar to his own instead of being strict he is... not strict, but he struggles to be understanding. It’s something he’s never learned and fumbles when confronted with the opportunities to try and reach out and emotionally connect with his daughter.</p>
+        <p><b>Personality:</b> Despite a tough upbringing, or maybe because of it he’s an incredibly jovial person, always ready to make someone laugh and find the humor in a situation. He <u>NEVER</u> yells he’s too soft for it.</p>
+        <p style="margin-bottom:0">Yet he’s quick to anger, things should be in their place but rather than take it out on others he’ll be in a terrible mood all day and bottle it up. Better to keep it in than actually tell someone how he feels. So he thinks...</p>
+      </div>
+      <div class="margin-note step">These can provide enough details that an LLM can incorporate important back story information, or if emerging dialogue appears they can fill in the gaps</div>
+    </div>
+  </section>
+
+  <!-- ===================================================== ACT VII -->
+  <section class="slide" id="s-last" data-act="7" data-title="One Last Thing">
+    <h2 style="margin-bottom:14px">One Last Thing</h2>
+    <p style="font-size:30px">Both for yourself and the audience <span class="hl" style="font-size:38px">BE CREATIVE HAVE FUN.</span></p>
+    <p style="font-size:24px;margin-top:10px" class="muted">If you’re not having fun coming up with this, or having fun thinking of the solutions. Good chance your audience won’t either.</p>
+    <div class="last-grid">
+      <div class="clip prob step"><h3>Give the audience/character a problem</h3><video src="assets/p62-problem.mp4" muted loop playsinline preload="auto"></video></div>
+      <div class="arr step">→</div>
+      <div class="clip sol step"><h3>Let them find a solution!</h3><video src="assets/p62-solution.mp4" muted loop playsinline preload="auto"></video></div>
+    </div>
+  </section>
+
+  <section class="slide" id="s-refs" data-act="7" data-title="References">
+    <h2>References</h2>
+    <div class="refs">
+      <div class="ref"><small>Smithsonian Magazine</small><b>The Surprisingly Long History of ‘Choose-Your-Own-Adventure’ Stories</b></div>
+      <a class="ref" href="https://en.wikipedia.org/wiki/Kinoautomat" target="_blank" rel="noopener"><small>Wikipedia</small><b>Kinoautomat</b><span>en.wikipedia.org/wiki/Kinoautomat</span></a>
+      <a class="ref" href="https://en.wikipedia.org/wiki/Consider_the_Consequences!" target="_blank" rel="noopener"><small>Wikipedia</small><b>Consider the Consequences!</b><span>en.wikipedia.org/wiki/Consider_the_Consequences!</span></a>
+      <div class="ref"><small>pickford.ai</small><b>How to Get an Audience to Laugh at a Live Generative Story: Crowd-Sourced Humor and Shared Agency</b></div>
+      <a class="ref" href="https://joseph.seering.org/papers/Seering_etal_2017_Audience_Participation_Games.pdf" target="_blank" rel="noopener" style="grid-column:span 2"><small>Seering et al., 2017</small><b>Audience Participation Games</b><span>joseph.seering.org/papers/Seering_etal_2017_Audience_Participation_Games.pdf</span></a>
+    </div>
+  </section>
+
+  <button class="navbtn prev" id="prevBtn" aria-label="Previous">‹</button>
+  <button class="navbtn next" id="nextBtn" aria-label="Next">›</button>
+  <div class="progress" id="progress"></div>
+</div>
+
+<!-- Story map -->
+<div class="overlay" id="mapOverlay" role="dialog" aria-label="Story map">
+  <button class="close" data-close>Close · Esc</button>
+  <h2>Story map</h2>
+  <p class="hint">Every slide in the lecture, grouped by act. The dashed node is an optional detour. Click any node to jump there.</p>
+  <div class="map" id="map"></div>
+</div>
+
+<!-- Help -->
+<div class="overlay" id="helpOverlay" role="dialog" aria-label="Keyboard shortcuts">
+  <button class="close" data-close>Close · Esc</button>
+  <h2>Keys</h2>
+  <p class="hint">Presenting tips</p>
+  <div class="keys">
+    <kbd>→ Space PgDn</kbd><span>Next step, then next slide</span>
+    <kbd>← PgUp</kbd><span>Previous slide</span>
+    <kbd>Home / End</kbd><span>First / last slide</span>
+    <kbd>M</kbd><span>Story map</span>
+    <kbd>F</kbd><span>Fullscreen</span>
+    <kbd>?</kbd><span>This help</span>
+    <kbd>Esc</kbd><span>Close overlays</span>
+  </div>
+</div>
+
+<script>
+/* ==========================================================================
+   VIDEOS — a local video file (assets/....mp4) or a YouTube link / video ID.
+   Empty = a placeholder frame is shown on that slide.
+   ========================================================================== */
+const VIDEOS = {
+  bandersnatchFirstChoice: "assets/bandersnatch-cereal.mp4",   // Example: Bandersnatch — the cereal scene
+  bandersnatchMeta:        "zhEf1_Ps6r0",                      // Optional detour — time to get meta (YouTube)
+  detroitHank:             "assets/detroit-meeting-hank.mp4",  // Detroit: Become Human — meeting Hank (starts at 0:45 of the original)
+  detroitChase:            "assets/detroit-chase.mp4",         // Detroit: Become Human — the chase scene
+  detroitPickford:         "assets/detroit-pickford-take.mp4", // Detroit Pickford — Hank then Connor take
+};
+
+/* ==========================================================================
+   PDF EXPORT — open index.html?pdf and print, or run the export command in
+   README. Videos can't play inside a PDF, so each one becomes a still frame
+   that links out to Box. Paste each file's Box link here; an empty link
+   falls back to the shared Box folder.
+   ========================================================================== */
+const BOX_FOLDER = "https://utexas.box.com/s/67hzvjfq4soy5pgt5zs6yeui7sg4d24z";
+const BOX_LINKS = {
+  bandersnatchFirstChoice: "https://utexas.app.box.com/s/67hzvjfq4soy5pgt5zs6yeui7sg4d24z/file/2600360373283",   // bandersnatch-cereal.mp4
+  detroitHank:             "https://utexas.app.box.com/s/67hzvjfq4soy5pgt5zs6yeui7sg4d24z/file/2600357509749",   // detroit-meeting-hank.mp4
+  detroitChase:            "https://utexas.app.box.com/s/67hzvjfq4soy5pgt5zs6yeui7sg4d24z/file/2600353057825",   // detroit-chase.mp4
+  detroitPickford:         "https://utexas.app.box.com/s/67hzvjfq4soy5pgt5zs6yeui7sg4d24z/file/2600358719901",   // detroit-pickford-take.mp4
+};
+
+(() => {
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const stage = $("#stage");
+const slides = $$(".slide");
+const ACTS = ["Opening", "The Basics", "Why Branch?", "In Action", "When to Branch", "Beyond Branching", "Building It", "Wrap-up"];
+const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII"];
+// main path skips detours
+const path = slides.filter(s => !s.dataset.detour);
+const seen = new Set();
+const stepState = {};          // slide id -> revealed step count
+const controllers = {};        // slide id -> {count, render(k)}
+let cur = slides[0];
+
+/* ---------- scaling ---------- */
+function fit() {
+  const s = Math.min(innerWidth / 1600, innerHeight / 900) * (document.fullscreenElement ? 1 : 0.98);
+  stage.style.transform = `translate(-50%,-50%) scale(${s})`;
+}
+addEventListener("resize", fit); fit();
+
+/* ---------- steps ---------- */
+const stepsOf = s => $$(".step", s);
+function countOf(s) { return controllers[s.id] ? controllers[s.id].count : stepsOf(s).length; }
+function setStep(s, k) {
+  stepState[s.id] = k;
+  if (controllers[s.id]) { controllers[s.id].render(k); return; }
+  stepsOf(s).forEach((el, i) => {
+    const on = i < k;
+    if (on && !el.classList.contains("shown")) onReveal(el);
+    el.classList.toggle("shown", on);
+  });
+}
+function onReveal(el) {
+  if (el.classList.contains("boom")) { el.classList.remove("shown"); void el.offsetWidth; }
+  if (el.matches(".thinks")) typeLLM();
+  const clipVid = el.matches(".clip") && $("video", el); if (clipVid) { clipVid.currentTime = 0; clipVid.play().catch(() => {}); }
+  if (el.dataset.demo === "3") setTimeout(() => $(".thumb-up", el).classList.add("shown"), 700);
+}
+
+/* ---------- navigation ---------- */
+function indexInPath(s) {
+  if (s.dataset.detour) return path.indexOf($("#" + s.dataset.detour));
+  return path.indexOf(s);
+}
+function show(target, { fromEnd = false } = {}) {
+  if (!target || target === cur && stepState[target.id] !== undefined) return;
+  const prevIdx = slides.indexOf(cur), nextIdx = slides.indexOf(target);
+  slides.forEach(s => { s.classList.remove("active"); s.classList.toggle("before", slides.indexOf(s) < nextIdx); });
+  target.classList.add("active");
+  cur = target; seen.add(target.id);
+  setStep(target, fromEnd ? countOf(target) : (stepState[target.id] && nextIdx < prevIdx ? countOf(target) : 0));
+  $$(".clip video").forEach(v => { if (!target.contains(v)) v.pause(); });
+  if (target.id === "s-last") $$(".clip.shown video", target).forEach(v => v.play().catch(() => {}));
+  $$(".video video").forEach(v => { if (!target.contains(v)) v.pause(); });
+  // pause videos on other slides
+  $$(".video iframe").forEach(f => { if (!target.contains(f)) f.closest(".video").dispatchEvent(new Event("unload")); });
+  history.replaceState(null, "", "#" + target.id.replace(/^s-/, ""));
+  updateChrome();
+  if (enterHooks[target.id]) enterHooks[target.id]();
+}
+function next() {
+  const k = stepState[cur.id] || 0;
+  if (k < countOf(cur)) { setStep(cur, k + 1); return; }
+  const i = indexInPath(cur);
+  if (i < path.length - 1) show(path[i + 1]);
+}
+function prev() {
+  if (cur.dataset.detour) { show($("#" + cur.dataset.detour), { fromEnd: true }); return; }
+  const i = path.indexOf(cur);
+  if (i > 0) show(path[i - 1], { fromEnd: true });
+}
+function go(id) {
+  if (id === "next") return next();
+  if (id === "next-slide") { const i = indexInPath(cur); return show(path[i + 1]); }
+  const t = $("#" + id); if (t) show(t);
+}
+
+/* ---------- chrome / progress ---------- */
+const progress = $("#progress");
+for (let a = 0; a < ACTS.length; a++) {
+  const seg = document.createElement("div"); seg.className = "seg"; seg.title = ACTS[a];
+  seg.style.flex = path.filter(s => +s.dataset.act === a).length;
+  path.filter(s => +s.dataset.act === a).forEach(s => {
+    const d = document.createElement("div"); d.className = "dot"; d.dataset.id = s.id; d.title = s.dataset.title;
+    d.onclick = () => show(s); seg.appendChild(d);
+  });
+  progress.appendChild(seg);
+}
+function updateChrome() {
+  const a = +cur.dataset.act;
+  $("#actLabel").innerHTML = a === 0 ? "" : `Act ${ROMAN[a]} · <b>${ACTS[a]}</b>`;
+  const i = indexInPath(cur);
+  $("#counter").textContent = cur.dataset.detour ? "detour" : `${String(i + 1).padStart(2, "0")} / ${path.length}`;
+  $$(".dot", progress).forEach(d => {
+    const di = path.indexOf($("#" + d.dataset.id));
+    d.classList.toggle("cur", di === i); d.classList.toggle("done", di < i);
+  });
+  $("#prevBtn").style.visibility = i === 0 && !cur.dataset.detour ? "hidden" : "visible";
+  $("#nextBtn").style.visibility = i === path.length - 1 && (stepState[cur.id] || 0) >= countOf(cur) ? "hidden" : "visible";
+}
+
+/* ---------- story map ---------- */
+function buildMap() {
+  const map = $("#map"); map.innerHTML = "";
+  for (let a = 0; a < ACTS.length; a++) {
+    const col = document.createElement("div"); col.className = "act";
+    col.innerHTML = `<h4>${a ? "Act " + ROMAN[a] + " · " : ""}${ACTS[a]}</h4>`;
+    slides.filter(s => +s.dataset.act === a).forEach(s => {
+      const b = document.createElement("button");
+      b.className = "node" + (s === cur ? " cur" : "") + (seen.has(s.id) ? " seen" : "") + (s.dataset.detour ? " detour" : "");
+      const n = s.dataset.detour ? "↯" : String(path.indexOf(s) + 1).padStart(2, "0");
+      b.innerHTML = `<small>${n}</small>${s.dataset.title}`;
+      b.onclick = () => { closeOverlays(); show(s); };
+      col.appendChild(b);
+    });
+    map.appendChild(col);
+  }
+}
+function openOverlay(id) { if (id === "map") buildMap(); $("#" + id + "Overlay").classList.add("on"); }
+function closeOverlays() { $$(".overlay").forEach(o => o.classList.remove("on")); }
+const anyOverlay = () => $$(".overlay").some(o => o.classList.contains("on"));
+
+/* ---------- input ---------- */
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input,textarea")) { if (e.key === "Escape") e.target.blur(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  if (k === "Escape") return closeOverlays();
+  if (k === "m" || k === "M") { anyOverlay() ? closeOverlays() : openOverlay("map"); return; }
+  if (k === "?") { openOverlay("help"); return; }
+  if (k === "f" || k === "F") return toggleFs();
+  if (anyOverlay()) return;
+  if (["ArrowRight", " ", "PageDown", "ArrowDown", "Enter"].includes(k)) { if (k === "Enter" && e.target.matches("button")) return; e.preventDefault(); next(); }
+  else if (["ArrowLeft", "PageUp", "ArrowUp"].includes(k)) { e.preventDefault(); prev(); }
+  else if (k === "Home") show(path[0]);
+  else if (k === "End") show(path[path.length - 1], { fromEnd: true });
+});
+let tx = null;
+addEventListener("touchstart", e => { tx = e.touches[0].clientX; }, { passive: true });
+addEventListener("touchend", e => { if (tx === null) return; const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 60) dx < 0 ? next() : prev(); tx = null; });
+$("#nextBtn").onclick = next; $("#prevBtn").onclick = prev;
+$("#mapBtn").onclick = () => openOverlay("map");
+$("#helpBtn").onclick = () => openOverlay("help");
+$("#fsBtn").onclick = toggleFs;
+$$("[data-close]").forEach(b => b.onclick = closeOverlays);
+$$(".overlay").forEach(o => o.addEventListener("click", e => { if (e.target === o) closeOverlays(); }));
+document.addEventListener("click", e => {
+  const g = e.target.closest("[data-go]"); if (g) { e.preventDefault(); go(g.dataset.go); }
+  const o = e.target.closest("[data-open]"); if (o) openOverlay(o.dataset.open);
+});
+function toggleFs() {
+  try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); } catch (_) {}
+}
+document.addEventListener("fullscreenchange", fit);
+
+/* ==========================================================================
+   Slide widgets
+   ========================================================================== */
+const enterHooks = {};
+
+/* title tree */
+(() => {
+  const svg = $("#titleTree");
+  const lines = [], dots = [];
+  const lit = new Set();
+  function grow(x, y, depth, dy, onPath) {
+    if (depth === 0) { dots.push([x, y, onPath]); return; }
+    [-1, 1].forEach(dir => {
+      const nx = x + 118, ny = y + dir * dy;
+      const taken = onPath && dir === (depth % 2 ? 1 : -1);
+      lines.push([x, y, nx, ny, taken, 5 - depth]);
+      grow(nx, ny, depth - 1, dy / 2, taken);
+    });
+    dots.push([x, y, onPath]);
+  }
+  grow(90, 450, 4, 200, true);
+  svg.innerHTML =
+    lines.map(([x, y, nx, ny, t, d]) => `<path class="${t ? "lit" : ""}" style="${t ? `animation-delay:${d * .45}s` : ""}" d="M${x} ${y} C ${x + 50} ${y}, ${nx - 50} ${ny}, ${nx} ${ny}"/>`).join("") +
+    dots.map(([x, y, t], i) => `<circle class="${t ? "lit" : ""}" style="${t ? `animation-delay:${(x - 90) / 118 * .45 + .3}s` : ""}" cx="${x}" cy="${y}" r="${t ? 10 : 7}"/>`).join("");
+  enterHooks["s-title"] = () => { const c = svg.innerHTML; svg.innerHTML = ""; svg.innerHTML = c; };
+})();
+
+/* definition structure tabs */
+(() => {
+  const caps = {
+    branch: "One decision, many authored paths, many endings.",
+    foldback: "Branches split, then rejoin a common storyline.",
+    stateful: "One line, but it remembers: an early choice changes later dialogue.",
+  };
+  const setMode = m => {
+    $$("#modeTabs button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+    $$("#s-what .dg").forEach(g => g.classList.toggle("on", g.dataset.mode === m));
+    $$("#s-what .mode-text span").forEach(s => s.classList.toggle("on", s.dataset.mode === m));
+    $("#modeCap").textContent = caps[m];
+  };
+  $$("#modeTabs button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  $$("#s-what .mode-text span").forEach(s => { s.style.cursor = "pointer"; s.onclick = () => setMode(s.dataset.mode); });
+  const modes = ["branch", "foldback", "stateful"];
+  controllers["s-what"] = { count: 2, render: k => setMode(modes[k]) };
+})();
+
+/* poster tilt */
+$$("[data-tilt]").forEach(p => {
+  p.addEventListener("mousemove", e => {
+    const r = p.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+    p.style.transform = `perspective(700px) rotateY(${x * 16}deg) rotateX(${-y * 16}deg) scale(1.04)`;
+  });
+  p.addEventListener("mouseleave", () => p.style.transform = "");
+});
+
+/* agency loop */
+(() => {
+  const nodes = $$("#loop .node");
+  const hot = i => nodes.forEach((n, j) => n.classList.toggle("hot", j === i));
+  nodes.forEach((n, i) => n.onclick = () => { stepState["s-loop"] = i; hot(i); });
+  controllers["s-loop"] = { count: 3, render: k => hot(k) };
+})();
+
+/* videos */
+const ytId = v => { if (!v) return ""; const m = String(v).match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/); return m ? m[1] : (/^[\w-]{11}$/.test(v) ? v : ""); };
+$$(".video").forEach(box => {
+  const key = box.dataset.video, file = /\.(mp4|webm|mov|m4v)$/i.test(VIDEOS[key] || "") ? VIDEOS[key] : "", id = file ? "" : ytId(VIDEOS[key]);
+  const link = $(".yt-link", box.closest(".slide"));
+  if (file) {
+    box.innerHTML = `<video src="${file}" controls preload="metadata" playsinline></video>`;
+    return;
+  }
+  const reset = () => {
+    if (!id) {
+      box.innerHTML = `<div class="placeholder"><div><b>Video clip goes here</b><p>Add a YouTube link for <code>${key}</code> in the <code>VIDEOS</code> list at the top of the script in this file.</p></div></div>`;
+      return;
+    }
+    box.innerHTML = `<div class="thumb" style="background-image:url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)"><div class="play" role="button" aria-label="Play video"></div></div>`;
+    $(".thumb", box).onclick = () => {
+      box.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0" title="${key}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+    };
+  };
+  box.addEventListener("unload", reset);
+  reset();
+  if (link && id) link.innerHTML = `<a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">Open on YouTube ↗</a>`;
+});
+
+/* cereal choice */
+(() => {
+  const box = $("#cereal"), btns = $$("button", box), verdict = $(".verdict", box);
+  const reset = () => { box.classList.remove("run"); void box.offsetWidth; box.classList.add("run"); btns.forEach(b => b.className = ""); verdict.classList.remove("show"); };
+  btns.forEach(b => b.onclick = () => {
+    btns.forEach(o => o.className = o === b ? "picked" : "faded");
+    box.classList.remove("run");
+    verdict.innerHTML = `${b.textContent} it is. Stefan eats breakfast.<br><span class="muted">Pick the other one and… he eats breakfast. Same story — but now you know how choosing works.</span>`;
+    verdict.classList.add("show");
+  });
+  enterHooks["s-cereal"] = reset;
+})();
+
+/* Hank tree */
+(() => {
+  const W = 560, rows = [60, 175, 300, 425, 560];
+  const xs3 = [95, 280, 465];
+  const nodes = [
+    { id: "c1", x: 280, y: rows[0], w: 230, label: "Tentpole choice 01", cls: "tp" },
+    ...xs3.map((x, i) => ({ id: "a" + i, x, y: rows[1], w: 150, label: "Option " + "ABC"[i], cls: "opt", grp: "a" })),
+    { id: "c2", x: 280, y: rows[2], w: 230, label: "Tentpole choice 02", cls: "tp" },
+    ...xs3.map((x, i) => ({ id: "b" + i, x, y: rows[3], w: 150, label: "Option " + "ABC"[i], cls: "opt", grp: "b" })),
+    ...["Bad", "Neutral", "Good"].map((l, i) => ({ id: "i" + i, x: xs3[i], y: rows[4], w: 150, label: l + " impression", cls: "imp" + (i === 0 ? " bad" : "") })),
+  ];
+  const N = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const links = [];
+  [0, 1, 2].forEach(i => { links.push(["c1", "a" + i], ["a" + i, "c2"], ["c2", "b" + i], ["b" + i, "i" + i]); });
+  const svg = `<svg viewBox="0 0 ${W} 620">
+    ${links.map(([f, t]) => { const a = N[f], b = N[t]; const y1 = a.y + 24, y2 = b.y - 24, my = (y1 + y2) / 2;
+      return `<path class="lnk" data-l="${f}-${t}" d="M${a.x} ${y1} C ${a.x} ${my}, ${b.x} ${my}, ${b.x} ${y2}"/>`; }).join("")}
+    ${nodes.map(n => `<g class="nd ${n.cls}" data-id="${n.id}"><rect x="${n.x - n.w / 2}" y="${n.y - 24}" width="${n.w}" height="48" rx="12"/><text x="${n.x}" y="${n.y + 1}">${n.label}</text></g>`).join("")}
+    <text class="hint" x="280" y="612">Click an option to walk the scene</text>
+  </svg>`;
+  const host = $("#hankTree"); host.innerHTML = svg;
+  let a = null, b = null;
+  const paint = () => {
+    $$(".nd", host).forEach(g => g.classList.remove("on"));
+    $$(".lnk", host).forEach(l => l.classList.remove("on"));
+    const on = id => $(`.nd[data-id="${id}"]`, host).classList.add("on");
+    const ln = (f, t) => $(`.lnk[data-l="${f}-${t}"]`, host).classList.add("on");
+    if (a !== null) { on("c1"); on("a" + a); on("c2"); ln("c1", "a" + a); ln("a" + a, "c2"); }
+    if (b !== null) { on("c2"); on("b" + b); on("i" + b); ln("c2", "b" + b); ln("b" + b, "i" + b); }
+  };
+  $$(".nd.opt", host).forEach(g => g.onclick = () => {
+    const id = g.dataset.id;
+    if (id[0] === "a") { a = +id[1]; } else { b = +id[1]; if (a === null) a = 1; }
+    paint();
+  });
+})();
+
+/* when tabs */
+(() => {
+  const btns = $$("#whenTabs button"), panes = $$("#s-when .tabpane");
+  const set = i => { btns.forEach((b, j) => b.classList.toggle("on", j === i)); panes.forEach((p, j) => p.classList.toggle("on", j === i)); };
+  btns.forEach((b, i) => b.onclick = () => { stepState["s-when"] = i; set(i); });
+  controllers["s-when"] = { count: 2, render: set };
+})();
+
+/* real-time bubbles */
+(() => {
+  const field = $("#rtField"), form = $("#rtForm"), input = $("#rtInput");
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    const v = input.value.trim(); if (!v) return;
+    const b = document.createElement("div");
+    b.className = "floaty new";
+    b.textContent = `“${v}”`;
+    field.insertBefore(b, form);
+    // find a spot that doesn't cover an existing bubble (layout units are the unscaled 1600px stage)
+    const others = $$(".floaty", field).filter(o => o !== b).map(o => [o.offsetLeft, o.offsetTop, o.offsetWidth, o.offsetHeight]);
+    const W = field.clientWidth, H = field.clientHeight - 90, bw = b.offsetWidth, bh = b.offsetHeight;
+    let best = null;
+    for (let t = 0; t < 60; t++) {
+      const x = 16 + Math.random() * Math.max(1, W - bw - 32), y = 12 + Math.random() * Math.max(1, H - bh - 12);
+      const hits = others.filter(([ox, oy, ow, oh]) => x < ox + ow + 10 && x + bw + 10 > ox && y < oy + oh + 6 && y + bh + 6 > oy).length;
+      if (!best || hits < best[2]) best = [x, y, hits];
+      if (!hits) break;
+    }
+    b.style.left = best[0] + "px"; b.style.top = best[1] + "px";
+    const extra = $$(".floaty.new", field); if (extra.length > 8) extra[0].remove();
+    input.value = "";
+  });
+})();
+
+/* mad libs */
+(() => {
+  const f = $("#madlib"), out = $("#madOut");
+  f.addEventListener("submit", e => {
+    e.preventDefault();
+    const v = n => (f.elements[n].value.trim() || f.elements[n].placeholder).replace(/[<>&]/g, "");
+    out.innerHTML = `The Father and Daughter drive to their new <u>${v("a")}</u> Victorian house in the middle of the <u>${v("b")}</u>. The daughter doesn’t want to move — she’s afraid of <u>${v("c")}</u>.`;
+  });
+})();
+
+/* tentpoles: every box shows its full text */
+(() => {
+  const TP = [
+    "The Father and Daughter drive to their new Victorian house in the middle of the woods that they’re moving to.",
+    "The daughter doesn’t want to move and is afraid, the Father doesn’t want his daughter to be scared and to just get over her fears.",
+    "After the Father discovers a journal from the previous owners he is sucked into the journal when his daughter runs out scared. The father is transformed into a child himself",
+    "The father must choose a fear object and enter the fear to get through and try to find his daughter again. He must face the fear that he picked.",
+    "The father gets past the fear stage and finds his daughter but can’t get to her because he’s still separated by a piece of glass his last fear.",
+    "The father must go through his own fear of change that he’s suppressed or else he can’t get to his daughter.",
+    "The father conquers his fear of change that he’s suppressed and is released by the fear world able to reach his daughter again.",
+    "The father confides to the daughter that he knows what she’s going through and that it’s not easy but that he’s there for her and that together they’ll overcome things",
+  ];
+  $("#tpPosts").innerHTML = TP.map((t, i) => '<div class="post"><div class="flag"><div><span class="n">' + String(i + 1).padStart(2, "0") + "</span>" + t + '</div></div><div class="stick"></div><div class="knob"></div></div>').join("");
+})();
+
+/* scene by scene */
+(() => {
+  const BEATS = [
+    "The scene opens with the father and daughter driving to their new house.",
+    "The Father asks his daughter if she’s excited to see the new house hoping that the transition will be easy.",
+    "She replies with the fact that she doesn’t want to move and she doesn’t want to change",
+    "The father tries to tell her it’s not that scary and that there’s nothing to worry and that he did it all the time.",
+    "The daughter says that it’s not that easy especially when the place is so scary.",
+    "The father tells her to buck up and that she’s going to be okay to just give it a chance.",
+    "They ride the rest of the way in silence with things unsettled.",
+  ];
+  const CALL = { 3: "Audience could input some of the back story of where he’s moved before.", 4: "Audience could help fill in what she’s scared of." };
+  const host = $("#scPosts");
+  host.innerHTML = BEATS.map((t, i) => `<div class="post" data-i="${i}">${CALL[i] ? `<div class="callout show">${CALL[i]}</div>` : ""}<div class="flag">${t}</div><div class="stick"></div><div class="knob"></div></div>`).join("");
+  const posts = $$(".post", host);
+  const set = k => {
+    // k = 0: nothing highlighted; k = 1..7 highlights beat k-1; callouts stay once reached
+    posts.forEach((p, j) => {
+      p.classList.toggle("on", j === k - 1);
+    });
+  };
+  posts.forEach((p, i) => p.onclick = () => { stepState["s-scenes"] = i + 1; set(i + 1); });
+  controllers["s-scenes"] = { count: BEATS.length, render: set };
+})();
+
+/* story circle: clickable wedges laid over your diagram */
+(() => {
+  const STEPS = ["In A Zone Of Comfort", "They Desire Something", "Enter An Unfamiliar Situation", "Adapt To The Situation", "Get What They Desired", "Pay A Heavy Price For Winning", "A Return To Their Familiar Situation", "They Have Overall Changed"];
+  const CX = 358, CY = 388, R = 338, svg = $("#circSvg");   // circle centre and radius in the image's own pixels
+  const pt = a => [CX + Math.cos(a) * R, CY + Math.sin(a) * R];
+  svg.innerHTML = STEPS.map((s, i) => {
+    const a0 = -Math.PI / 2 + i * Math.PI / 4, [x0, y0] = pt(a0), [x1, y1] = pt(a0 + Math.PI / 4);
+    return '<path class="wedge" data-i="' + i + '" d="M' + CX + ' ' + CY + ' L' + x0 + ' ' + y0 + ' A' + R + ' ' + R + ' 0 0 1 ' + x1 + ' ' + y1 + ' Z"/>';
+  }).join("");
+  const set = i => {
+    $$(".wedge", svg).forEach(w => w.classList.toggle("on", +w.dataset.i === i));
+    $("#circNote").classList.toggle("on", i === 4);
+    $("#circCap").innerHTML = i < 0 ? '<span class="muted">Click a step or press →</span>' : "<b>" + (i + 1) + ".</b>" + STEPS[i];
+  };
+  $$(".wedge", svg).forEach(w => w.onclick = () => { stepState["s-circle"] = +w.dataset.i + 1; set(+w.dataset.i); });
+  controllers["s-circle"] = { count: STEPS.length, render: k => set(k - 1) };
+})();
+
+/* but / therefore toggle: swap your image for an "and then" retelling */
+(() => {
+  const t = $("#andThen"), rule = $("#rule"), img = $("#ruleImg"), hole = $("#hole");
+  t.onclick = () => {
+    const on = t.classList.toggle("on");
+    rule.hidden = !on; img.hidden = on;
+    hole.classList.toggle("show", on);
+  };
+})();
+
+/* sample scene demo */
+let typeTimer = null;
+const LLM_TEXT = ["Hmmm the haunted house comment got a thumbs up, so the audience really liked that, however I could use the eskimo line to more easily relate to the fathers past.", "Can’t make the daughter jump out the window obviously, so how about this."];
+function typeLLM(instant) {
+  const box = $("#llmBox"); clearInterval(typeTimer);
+  if (instant) { box.innerHTML = LLM_TEXT.map(t => `<p>${t}</p>`).join(""); return; }
+  let p = 0, c = 0; box.innerHTML = "";
+  typeTimer = setInterval(() => {
+    const done = LLM_TEXT.slice(0, p).map(t => `<p>${t}</p>`).join("");
+    const curP = LLM_TEXT[p].slice(0, c);
+    box.innerHTML = done + `<p>${curP}<span class="cursor"></span></p>`;
+    c += 2;
+    if (c > LLM_TEXT[p].length) { p++; c = 0; if (p >= LLM_TEXT.length) { clearInterval(typeTimer); box.innerHTML = done + `<p>${LLM_TEXT[p - 1]}</p>`; } }
+  }, 22);
+}
+(() => {
+  const s = $("#s-sample");
+  const steps = stepsOf(s); // ordered by DOM; reorder by data-demo
+  const order = [...steps].sort((a, b) => a.dataset.demo - b.dataset.demo);
+  controllers["s-sample"] = {
+    count: order.length,
+    render: k => {
+      order.forEach((el, i) => {
+        const on = i < k;
+        if (on && !el.classList.contains("shown")) onReveal(el);
+        el.classList.toggle("shown", on);
+      });
+      if (k < 3) $(".thumb-up", s).classList.remove("shown");
+      if (k < 4) { clearInterval(typeTimer); $("#llmBox").innerHTML = ""; }
+    },
+  };
+  let playing = null;
+  $("#playDemo").onclick = () => {
+    clearTimeout(playing);
+    setStep(s, 0);
+    const delays = [600, 1500, 1500, 2600, 6500, 1600];
+    let k = 0;
+    const tick = () => { if (cur !== s) return; k++; setStep(s, k); if (k < order.length) playing = setTimeout(tick, delays[k]); };
+    playing = setTimeout(tick, delays[0]);
+  };
+  $("#resetDemo").onclick = () => { clearTimeout(playing); setStep(s, 0); };
+})();
+
+/* ---------- PDF export ---------- */
+function buildPdf() {
+  document.documentElement.classList.add("pdf");
+  const isFile = v => /\.(mp4|webm|mov|m4v)$/i.test(v || "");
+  const box = key => BOX_LINKS[key] || BOX_FOLDER;
+  const still = file => "assets/pdf/" + file.split("/").pop().replace(/\.\w+$/, ".jpg");
+  const watch = (href, img, where) => `<a class="pdf-vid" href="${href}"><img src="${img}" alt=""><span class="pdf-play"></span><span class="pdf-watch">▶ Watch on ${where}</span></a>`;
+
+  // videos: a still frame that links out
+  $$(".video").forEach(v => {
+    const key = v.dataset.video, src = VIDEOS[key], id = isFile(src) ? "" : ytId(src);
+    const href = id ? "https://www.youtube.com/watch?v=" + id : box(key);
+    const where = id ? "YouTube" : "Box";
+    v.innerHTML = watch(href, id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : still(src), where);
+    const link = $(".yt-link", v.closest(".slide"));
+    if (link) link.innerHTML = `<a href="${href}">Watch the clip on ${where} ↗</a>`;
+  });
+  // the two short Harry Potter loops on the last slide: just a still frame
+  $$(".clip video").forEach(vid => {
+    const d = document.createElement("div"); d.className = "pdf-clip";
+    d.innerHTML = `<img src="${still(vid.getAttribute("src"))}" alt="">`;
+    vid.replaceWith(d);
+  });
+
+  // in-deck buttons become links to the right page
+  $$("button[data-go]").forEach(b => {
+    const slide = b.closest(".slide"); let t = b.dataset.go;
+    if (t === "next" || t === "next-slide") { const nx = path[indexInPath(slide) + 1]; t = nx ? nx.id : ""; }
+    const a = document.createElement("a"); a.className = b.className; a.setAttribute("style", b.getAttribute("style") || "");
+    a.innerHTML = b.innerHTML; if (t) a.href = "#p-" + t; b.replaceWith(a);
+  });
+  $("#cereal").classList.remove("run");
+
+  // states to print: one page each
+  const STATES = {
+    "s-what": [0, 1, 2],
+    "s-when": [0, 1, 2],
+    "s-loop": [0],
+    "s-scenes": [0],
+    "s-circle": [0],
+  };
+  const pages = [];
+  slides.forEach(sl => {
+    const states = STATES[sl.id] || (sl.id === "s-but" ? ["image", "andthen"] : [countOf(sl)]);
+    states.forEach((st, n) => {
+      if (sl.id === "s-but") { if (st === "andthen") $("#andThen").click(); }
+      else setStep(sl, st);
+      if (sl.id === "s-sample") { typeLLM(true); $(".thumb-up", sl).classList.add("shown"); }
+      $$("video", sl).forEach(v => v.pause());
+      const page = sl.cloneNode(true);
+      page.classList.add("active");
+      const a = +sl.dataset.act, i = indexInPath(sl);
+      const num = sl.dataset.detour ? "Optional detour" : `${String(i + 1).padStart(2, "0")} / ${path.length}` + (states.length > 1 ? ` · ${n + 1} of ${states.length}` : "");
+      const chrome = document.createElement("div"); chrome.className = "pdf-chrome";
+      chrome.innerHTML = `<span>${a ? `Act ${ROMAN[a]} · <b>${ACTS[a]}</b>` : ""}</span><span>${num}</span>`;
+      if (n === 0) { const anchor = document.createElement("i"); anchor.id = "p-" + sl.id; page.prepend(anchor); }
+      page.prepend(chrome);
+      pages.push(page);
+    });
+  });
+  slides.forEach(sl => sl.remove());
+  pages.forEach(pg => stage.appendChild(pg));
+  clearInterval(typeTimer);
+  document.title = "Branching & Collaborative Narrative Storytelling";
+}
+
+/* ---------- boot ---------- */
+const fromHash = () => {
+  const h = location.hash.slice(1);
+  return h && $("#s-" + h) ? $("#s-" + h) : slides[0];
+};
+cur = null;
+const PDF = new URLSearchParams(location.search).has("pdf");
+show(PDF ? slides[0] : fromHash());
+if (PDF) buildPdf();
+// console helper: deck.go("hank", true) jumps to a slide with every step revealed
+window.deck = { go: (id, all) => show($("#s-" + id), { fromEnd: !!all }), ids: path.map(s => s.id.slice(2)) };
+if (!PDF) addEventListener("hashchange", () => { const t = fromHash(); if (t !== cur) show(t); });
+})();
+</script>
+</body>
+</html>

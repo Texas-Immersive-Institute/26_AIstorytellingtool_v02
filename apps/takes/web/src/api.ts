@@ -14,11 +14,24 @@ export type TakeStatus =
 
 export const UNFINISHED: TakeStatus[] = ["queued", "preparing", "voicing", "rendering", "downloading"];
 
+/** Which ComfyUI renders: this computer's, one on the network, or the video tool's (through it). */
+export type ComfyMode = "local" | "network" | "video_tool";
+
+export interface Pairing {
+  status: "unpaired" | "pending" | "approved" | string;
+  name: string | null;
+  code?: string | null;
+}
+
 export interface SettingsOut {
   projects_dir: string | null;
   suggested_projects_dir: string;
-  comfyui_url: string | null;
+  comfyui_mode: ComfyMode;
+  comfyui_url: string | null; // the network ComfyUI's address (typed, or found last)
   default_comfyui_url: string;
+  video_tool_url: string | null;
+  video_tool_paired: boolean; // paired (approved or still waiting)
+  video_tool_device_name: string | null;
 }
 
 export interface ComfyStatus {
@@ -27,6 +40,8 @@ export interface ComfyStatus {
   h3_nodes: boolean;
   ready: boolean;
   manual: boolean;
+  network: boolean;
+  via: "comfyui" | "video_tool";
   version: string | null;
   gpus: string[];
   message: string;
@@ -174,9 +189,13 @@ const post: RequestInit = { method: "POST" };
 
 export const api = {
   settings: () => request<SettingsOut>("/settings"),
-  saveSettings: (patch: { projects_dir?: string; comfyui_url?: string }) =>
+  saveSettings: (patch: { projects_dir?: string; comfyui_mode?: ComfyMode; comfyui_url?: string; video_tool_url?: string }) =>
     request<SettingsOut>("/settings", json("PUT", patch)),
   comfyui: () => request<ComfyStatus>("/comfyui"),
+  searchComfyui: () => request<ComfyStatus[]>("/comfyui/search"),
+  pairVideoTool: (url: string) => request<Pairing>("/videotool/pair", json("POST", { url })),
+  videoToolAccess: () => request<Pairing>("/videotool/access"),
+  forgetVideoTool: () => request<SettingsOut>("/videotool/forget", json("POST", {})),
   options: () => request<Options>("/options"),
 
   projects: () => request<ProjectSummary[]>("/projects"),

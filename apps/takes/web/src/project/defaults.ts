@@ -121,6 +121,7 @@ export function progressLabel(p: RenderProgress): string {
             : /loader|load/i.test(node)
               ? "Loading models"
               : node || "Working";
+  if (/video tool/i.test(node) && p.step != null && p.steps === 100) return `${what} · ${p.step}%`;
   return p.step != null && p.steps && p.steps > 1 ? `${what} · step ${p.step} of ${p.steps}` : what;
 }
 

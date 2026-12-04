@@ -1,22 +1,30 @@
 """Talks to ComfyUI directly over its HTTP API (ADR-0006). Takes expects ComfyUI to be running
 already, on 127.0.0.1:8188 unless settings say otherwise; it never starts ComfyUI itself.
+With "on the network" chosen in settings, it can also look for a ComfyUI on the local network.
 Progress while a run renders comes from ComfyUI's websocket, when it can be reached.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import ipaddress
 import json
 import logging
+import socket
+import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import WebSocketException
+
+if TYPE_CHECKING:
+    from takes_app.pack import Pack
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +116,12 @@ class ComfyUI:
             if isinstance(node, dict)
         }
         return prompt_id
+
+    async def run_stage(
+        self, pack: Pack, stage: str, values: dict[str, Any], *, run_id: str
+    ) -> str:
+        """Fill in the stage's recipe and queue it; returns the prompt id."""
+        return await self.queue_prompt(pack.fill(stage, values, run_id=run_id))
 
     def track(self, prompt_id: str) -> None:
         """Follow the progress of a run queued earlier (node types unknown)."""
@@ -259,6 +273,12 @@ def outputs_of(entry: dict[str, Any]) -> list[dict[str, Any]]:
                             "subfolder": str(item.get("subfolder") or ""),
                             "type": str(item.get("type") or "output"),
                             "node_id": str(node_id),
+                            # the video tool's id for the file, to download it by
+                            **(
+                                {"artifact_id": str(item["artifact_id"])}
+                                if item.get("artifact_id")
+                                else {}
+                            ),
                         }
                     )
     if any(f["type"] == "output" for f in files):
@@ -311,6 +331,10 @@ class ComfyStatus:
     h3_nodes: bool = False
     ready: bool = False
     manual: bool = False  # the address came from settings
+    network: bool = False  # settings say to use a ComfyUI on the network
+    via: str = (
+        "comfyui"  # "comfyui" (directly) or "video_tool" (the Comfy API Tool's video service)
+    )
     version: str | None = None
     gpus: list[str] = field(default_factory=list)
     message: str = ""
@@ -349,3 +373,94 @@ async def check(
         status.ready = True
         status.message = f"Connected to ComfyUI at {url}."
     return status
+
+
+# -- looking for ComfyUI on the local network -------------------------------------------------
+
+# ComfyUI's usual port, and the one ComfyUI Desktop uses.
+SEARCH_PORTS = (8188, 8000)
+MAX_NETWORKS = 4  # this computer's networks to search (e.g. Wi-Fi and Ethernet), each a /24
+
+
+def local_addresses() -> set[str]:
+    """This computer's IPv4 addresses."""
+    found: set[str] = set()
+    with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("10.255.255.255", 1))  # sends nothing; picks the interface traffic leaves by
+        found.add(s.getsockname()[0])
+    with contextlib.suppress(OSError):
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.add(str(info[4][0]))
+    return found
+
+
+def lan_hosts(addresses: Iterable[str]) -> list[str]:
+    """Every address on the /24 around each private address of this computer, this one included
+    (a ComfyUI here that listens on the network answers there too)."""
+    networks: list[ipaddress.IPv4Network] = []
+    for address in sorted(addresses):
+        try:
+            ip = ipaddress.IPv4Address(address)
+        except ValueError:
+            continue
+        if not ip.is_private or ip.is_loopback or ip.is_link_local:
+            continue
+        network = ipaddress.IPv4Network(f"{ip}/24", strict=False)
+        if network not in networks:
+            networks.append(network)
+    return [str(host) for network in networks[:MAX_NETWORKS] for host in network.hosts()]
+
+
+async def port_open(host: str, port: int, timeout: float = 0.6) -> bool:
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
+    except (OSError, TimeoutError):
+        return False
+    writer.close()
+    with contextlib.suppress(OSError):
+        await writer.wait_closed()
+    return True
+
+
+async def search_network(
+    *,
+    hosts: Iterable[str] | None = None,
+    ports: Iterable[int] = SEARCH_PORTS,
+    transport: httpx.AsyncBaseTransport | None = None,
+    is_open: Callable[[str, int], Awaitable[bool]] = port_open,
+    at_once: int = 256,
+) -> list[ComfyStatus]:
+    """Every ComfyUI answering on this computer's local network, ready (H3) ones first."""
+    hosts = lan_hosts(local_addresses()) if hosts is None else list(hosts)
+    ports = list(ports)
+    gate = asyncio.Semaphore(at_once)
+
+    async def knock(host: str, port: int) -> str | None:
+        async with gate:
+            return f"http://{host}:{port}" if await is_open(host, port) else None
+
+    urls = [u for u in await asyncio.gather(*(knock(h, p) for h in hosts for p in ports)) if u]
+    checked = await asyncio.gather(*(check(u, transport=transport) for u in urls))
+    found = [s for s in checked if s.reachable]
+    for status in found:
+        status.manual, status.network = False, True
+    return sorted(found, key=lambda s: not s.ready)
+
+
+class NetworkFinder:
+    """Searches the network at most once every `every_s` seconds, answering from the last search
+    in between: the status is checked often and a search takes a second or two."""
+
+    def __init__(self, search: Callable[[], Awaitable[list[ComfyStatus]]], every_s: float = 30.0):
+        self._search = search
+        self.every_s = every_s
+        self._found: list[ComfyStatus] = []
+        self._at: float | None = None
+        self._lock = asyncio.Lock()
+
+    async def find(self, fresh: bool = False) -> list[ComfyStatus]:
+        async with self._lock:
+            if fresh or self._at is None or time.monotonic() - self._at > self.every_s:
+                self._found = await self._search()
+                self._at = time.monotonic()
+            return list(self._found)

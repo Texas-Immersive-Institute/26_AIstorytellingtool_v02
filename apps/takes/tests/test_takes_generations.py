@@ -6,10 +6,12 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 from takes_app.api import create_app
+from takes_app.comfyui import DEFAULT_URL, ComfyStatus
 from takes_app.pack import Pack
-from takes_app.settings import AppSettings
+from takes_app.settings import AppSettings, load_settings
 from takes_app.stages import GenerateRequest
 from takes_app.store import ProjectStore, Take
+from takes_app.videotool import stage_of
 
 PACK = Pack()
 
@@ -459,10 +461,70 @@ def test_takes_left_unfinished_are_picked_up_on_the_next_start(fake_comfy, proje
 def test_comfyui_status_and_address(client):
     assert client.get("/api/comfyui").json()["ready"] is True
     assert client.put("/api/settings", json={"comfyui_url": "ftp://x"}).status_code == 400
-    res = client.put("/api/settings", json={"comfyui_url": "http://192.168.1.20:8188/"})
+    res = client.put(
+        "/api/settings",
+        json={"comfyui_mode": "network", "comfyui_url": "http://192.168.1.20:8188/"},
+    )
     assert res.json()["comfyui_url"] == "http://192.168.1.20:8188"
-    assert client.get("/api/comfyui").json()["manual"] is True
+    status = client.get("/api/comfyui").json()
+    assert status["manual"] is True and status["url"] == "http://192.168.1.20:8188"
     assert client.put("/api/settings", json={"comfyui_url": ""}).json()["comfyui_url"] is None
+
+
+def network_client(fake_comfy, projects, found):
+    """Takes with a stand-in network search that finds the `found` ComfyUI addresses."""
+    searches = []
+
+    async def search():
+        searches.append(1)
+        return [ComfyStatus(url=u, reachable=True, h3_nodes=True, ready=True) for u in found]
+
+    app = create_app(
+        AppSettings(projects_dir=str(projects)),
+        transport=fake_comfy.transport,
+        poll_s=0.01,
+        search=search,
+    )
+    return TestClient(app), searches
+
+
+def test_on_the_network_takes_finds_comfyui_and_remembers_it(fake_comfy, projects):
+    client, searches = network_client(fake_comfy, projects, ["http://10.0.0.6:8188"])
+    with client:
+        assert client.get("/api/comfyui").json()["url"] == DEFAULT_URL  # this computer: no search
+        assert searches == []
+        res = client.put("/api/settings", json={"comfyui_mode": "network"})
+        assert res.json()["comfyui_mode"] == "network"
+        status = client.get("/api/comfyui").json()
+        assert status["ready"] and status["network"] and status["url"] == "http://10.0.0.6:8188"
+        assert "Found ComfyUI on the network" in status["message"]
+        assert client.get("/api/settings").json()["comfyui_url"] == "http://10.0.0.6:8188"
+        client.get("/api/comfyui")
+        assert searches == [1]  # the remembered one answers: no second search
+        assert [s["url"] for s in client.get("/api/comfyui/search").json()] == [
+            "http://10.0.0.6:8188"
+        ]
+
+        # toggled off: this computer again, with the network address kept for next time
+        off = client.put("/api/settings", json={"comfyui_mode": "local"}).json()
+        assert off["comfyui_url"] == "http://10.0.0.6:8188"
+        assert client.get("/api/comfyui").json()["url"] == DEFAULT_URL
+
+        # on again, with nothing answering anywhere
+        client.put("/api/settings", json={"comfyui_mode": "network"})
+        fake_comfy.running = False
+        status = client.get("/api/comfyui").json()
+        assert not status["reachable"] and status["url"] == "http://10.0.0.6:8188"
+        assert "isn't answering" in status["message"] and "--listen" in status["message"]
+
+
+def test_on_the_network_with_nothing_found(fake_comfy, projects):
+    client, _ = network_client(fake_comfy, projects, [])
+    with client:
+        client.put("/api/settings", json={"comfyui_mode": "network"})
+        status = client.get("/api/comfyui").json()
+        assert not status["ready"] and status["network"]
+        assert "No ComfyUI with the H3 nodes was found" in status["message"]
 
 
 def test_serves_the_built_ui_beside_the_api(fake_comfy, projects, tmp_path, monkeypatch):
@@ -474,3 +536,176 @@ def test_serves_the_built_ui_beside_the_api(fake_comfy, projects, tmp_path, monk
         assert "<title>Takes</title>" in c.get("/").text
         assert c.get("/api/health").json()["service"] == "takes"
         assert c.get("/api/projects").json() == []
+
+
+# -- through the Comfy API Tool's video service ---------------------------------------------
+
+TOOL = "http://192.168.1.221:8766"
+
+
+def tool_client(fake_tool, projects, **settings):
+    app = create_app(
+        AppSettings(projects_dir=str(projects), **settings),
+        transport=fake_tool.transport,
+        poll_s=0.01,
+        probe=six_point_two,
+    )
+    return TestClient(app)
+
+
+@pytest.fixture
+def paired(fake_tool, projects):
+    """A client whose Takes is paired with the video tool and approved."""
+    with tool_client(fake_tool, projects) as client:
+        client.post("/api/videotool/pair", json={"url": TOOL})
+        fake_tool.approve()
+        yield client
+
+
+@pytest.fixture
+def tool_shot(paired):
+    slug = paired.post("/api/projects", json={"title": "Lighthouse"}).json()["slug"]
+    shot_id = paired.post(f"/api/projects/{slug}/shots", json={"title": "Lamp"}).json()["id"]
+    return slug, shot_id
+
+
+def test_workflow_paths_name_their_stage():
+    assert stage_of(r"C:\Users\x\recipes\video_1take_native_first.api.json") == (
+        "video_1take_native_first"
+    )
+    assert stage_of("/srv/recipes/voice_takes.json") == "voice_takes"
+
+
+def test_pairing_waits_for_the_owner_to_approve(fake_tool, projects):
+    with tool_client(fake_tool, projects) as client:
+        client.put("/api/settings", json={"comfyui_mode": "video_tool"})
+        status = client.get("/api/comfyui").json()
+        assert not status["ready"] and "address" in status["message"]
+
+        res = client.post("/api/videotool/pair", json={"url": TOOL + "/"})
+        assert res.status_code == 200, res.text
+        pairing = res.json()
+        assert pairing["code"] == "00EF5DA5" and pairing["name"].startswith("Takes on ")
+        assert pairing["status"] == "pending"
+        settings = client.get("/api/settings").json()
+        assert settings["comfyui_mode"] == "video_tool" and settings["video_tool_paired"]
+        assert settings["video_tool_url"] == TOOL
+        assert "device-secret" not in str(settings)  # the cookie never goes to the web UI
+        assert load_settings().video_tool_device == "device-secret"  # kept for next start
+
+        status = client.get("/api/comfyui").json()
+        assert status["via"] == "video_tool" and status["reachable"] and not status["ready"]
+        assert "Waiting for approval" in status["message"] and pairing["name"] in status["message"]
+        assert client.get("/api/videotool/access").json()["status"] == "pending"
+
+        fake_tool.approve()
+        assert client.get("/api/videotool/access").json()["status"] == "approved"
+        status = client.get("/api/comfyui").json()
+        assert status["ready"] and status["gpus"] == ["cuda:0 RTX 2080 Ti"]
+        assert status["version"] == "0.43.1"
+
+
+def test_a_new_address_forgets_the_pairing(paired, fake_tool):
+    paired.put("/api/settings", json={"video_tool_url": "http://192.168.1.99:8766"})
+    settings = paired.get("/api/settings").json()
+    assert not settings["video_tool_paired"]
+    paired.get("/api/comfyui")
+    assert not any(seen.startswith("192.168.1.99:") for seen in fake_tool.cookies_seen)
+    # the same address again keeps it
+    paired.post("/api/videotool/pair", json={"url": TOOL})
+    paired.put("/api/settings", json={"video_tool_url": TOOL})
+    assert paired.get("/api/settings").json()["video_tool_paired"]
+    assert paired.post("/api/videotool/forget").json()["video_tool_paired"] is False
+
+
+def test_the_other_choices_still_reach_comfyui_directly(paired):
+    paired.put("/api/settings", json={"comfyui_mode": "local"})
+    status = paired.get("/api/comfyui").json()
+    assert status["via"] == "comfyui" and status["url"] == "http://127.0.0.1:8188"
+
+
+def test_a_take_renders_through_the_video_tool(paired, tool_shot, fake_tool, projects):
+    slug, shot_id = tool_shot
+    pic = upload(paired, slug)
+    take_id = generate(paired, slug, shot_id, pictures=[pic], seed=42)
+    take = wait_for(paired, slug, take_id)
+    assert take["status"] == "done", take["error"]
+    assert take["prompt_id"] == "run1"
+
+    assert fake_tool.log == ["load wf-video_1take_native_first", "config", "submit run1"]
+    sent = fake_tool.runs["run1"]["parameters"]
+    assert sent["prompt"] == "p" and sent["seed"] == 42
+    assert sent["references"] == [{"kind": "picture", "name": pic, "subfolder": "minimax_h3"}]
+    assert sent["aspect_ratio"] == take["request"]["aspect_ratio"]
+    assert "loras" in sent and "take" in sent  # the pack's defaults, not someone else's
+    # locked inputs stay the tool's (it refuses edits), output folders included
+    assert "steps" not in sent and "output_final" not in sent
+    assert fake_tool.uploads == [(pic, "minimax_h3")]
+
+    names = {f["name"]: f for f in take["files"]}
+    assert set(names) == {"final_00001-audio.mp4", "preview_00001.mp4"}
+    assert names["final_00001-audio.mp4"]["main"]
+    video = projects / slug / "takes" / take_id / "final_00001-audio.mp4"
+    assert video.read_bytes() == b"tool bytes of run1-final"
+    assert take["progress"] is None  # cleared once done
+
+
+def test_a_voice_take_speaks_then_animates_through_the_tool(paired, tool_shot, fake_tool):
+    slug, shot_id = tool_shot
+    pic, voice = upload(paired, slug), upload(paired, slug, "mara.wav", b"wav")
+    take_id = generate(
+        paired, slug, shot_id, audio="voice", pictures=[pic],
+        voice={"clip": voice, "line": "The lamp is out.", "tone": "worried"},
+    )  # fmt: skip
+    take = wait_for(paired, slug, take_id)
+    assert take["status"] == "done", take["error"]
+    assert fake_tool.log[0] == "load wf-voice_takes"
+    assert fake_tool.runs["run1"]["parameters"]["line"] == "The lamp is out."
+    assert take["voice_audio"] == f"{take_id}-voice-take1_00001.mp3"
+    second = fake_tool.runs["run2"]
+    assert second["workflow_source_id"] == "wf-video_1take_audio_first"
+    assert {"kind": "audio", "name": take["voice_audio"], "subfolder": "minimax_h3"} in second[
+        "parameters"
+    ]["references"]
+
+
+def test_no_picture_takes_need_comfyui_directly(paired, tool_shot, fake_tool):
+    slug, shot_id = tool_shot
+    take = wait_for(paired, slug, generate(paired, slug, shot_id, frames="none"))
+    assert take["status"] == "failed"
+    assert "no workflow for video_1take_native_none" in take["error"]
+    assert "This computer" in take["error"]
+    assert fake_tool.runs == {}
+
+
+def test_a_failed_tool_run_fails_the_take(paired, tool_shot, fake_tool):
+    slug, shot_id = tool_shot
+    fake_tool.fail_next = "prompt submit failed (400): Node 'Video Combine' not found"
+    take = wait_for(paired, slug, generate(paired, slug, shot_id, pictures=[upload(paired, slug)]))
+    assert take["status"] == "failed"
+    assert "Video Combine" in take["error"] and "video tool" in take["error"]
+
+
+def test_cancelling_cancels_the_tool_run(paired, tool_shot, fake_tool):
+    slug, shot_id = tool_shot
+    fake_tool.polls_to_finish = 10_000
+    take_id = generate(paired, slug, shot_id, pictures=[upload(paired, slug)])
+    take = wait_for(paired, slug, take_id, statuses=("rendering",))
+    deadline_take = take
+    for _ in range(200):  # wait for the first progress report
+        _, deadline_take = take_of(paired, slug, take_id)
+        if deadline_take["progress"]:
+            break
+    progress = deadline_take["progress"]
+    assert progress["node"] == "Rendering on the video tool" and progress["steps"] == 100
+    paired.post(f"/api/projects/{slug}/takes/{take_id}/cancel")
+    assert wait_for(paired, slug, take_id)["status"] == "cancelled"
+    assert "cancel run1" in fake_tool.log
+
+
+def test_an_unapproved_takes_is_told_to_pair(fake_tool, projects):
+    with tool_client(fake_tool, projects, comfyui_mode="video_tool", video_tool_url=TOOL) as c:
+        slug = c.post("/api/projects", json={"title": "x"}).json()["slug"]
+        shot_id = c.post(f"/api/projects/{slug}/shots", json={"title": "s"}).json()["id"]
+        take = wait_for(c, slug, generate(c, slug, shot_id, pictures=[upload(c, slug)]))
+        assert take["status"] == "failed" and "Pair Takes" in take["error"]

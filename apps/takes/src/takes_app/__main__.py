@@ -39,7 +39,15 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "check":
         from takes_app.comfyui import check as check_comfy
 
-        status = asyncio.run(check_comfy(args.url or settings.comfyui_url))
+        if settings.comfyui_mode == "video_tool" and not args.url:
+            from takes_app.videotool import check_video_tool
+
+            status = asyncio.run(
+                check_video_tool(settings.video_tool_url, settings.video_tool_device)
+            )
+        else:
+            configured = settings.comfyui_url if settings.comfyui_mode == "network" else None
+            status = asyncio.run(check_comfy(args.url or configured))
         print(json.dumps(asdict(status), indent=2))
         raise SystemExit(0 if status.ready else 1)
 

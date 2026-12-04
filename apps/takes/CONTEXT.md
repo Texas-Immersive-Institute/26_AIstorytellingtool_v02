@@ -28,6 +28,10 @@ _Avoid_: derived take, final, HD version
 A shot that carries on from the end of the shot before it, made by extending that shot's selected take.
 _Avoid_: extension, part
 
+**Video tool**:
+The Comfy API Tool's video service on another computer; Takes can render through it instead of talking to ComfyUI directly, once its owner approves Takes.
+_Avoid_: API tool, server, remote ComfyUI
+
 **Sequence**:
 The ordered list of shots, played back as their selected takes one after another.
 _Avoid_: playlist, reel, timeline, queue

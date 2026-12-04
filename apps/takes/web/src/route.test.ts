@@ -1,7 +1,8 @@
 import { href, parseRoute } from "./route";
 import { moveItem } from "./project/order";
 import { fitDuration, estimateSpokenS, progressLabel, sequenceOf } from "./project/defaults";
-import type { Shot, Take } from "./api";
+import { badgeLabel } from "./ComfyBadge";
+import type { ComfyStatus, Shot, Take } from "./api";
 
 describe("routes", () => {
   it("round-trips project and shot", () => {
@@ -60,5 +61,32 @@ describe("progressLabel", () => {
     expect(progressLabel({ node: "VAEDecode", step: 1, steps: 1 })).toBe("Decoding");
     expect(progressLabel({ node: "RIFE VFI", step: null, steps: null })).toBe("Smoothing to 48 fps");
     expect(progressLabel({ node: "MiniMaxH3ReferenceToVideo", step: null, steps: null })).toBe("MiniMaxH3ReferenceToVideo");
+    expect(progressLabel({ node: "Rendering on the video tool", step: 42, steps: 100 })).toBe(
+      "Rendering on the video tool · 42%",
+    );
+  });
+});
+
+describe("badgeLabel", () => {
+  const base: ComfyStatus = {
+    url: "http://127.0.0.1:8188",
+    reachable: false,
+    h3_nodes: false,
+    ready: false,
+    manual: false,
+    network: false,
+    via: "comfyui",
+    version: null,
+    gpus: [],
+    message: "",
+  };
+  it("says what's missing", () => {
+    expect(badgeLabel(base)).toBe("ComfyUI not running");
+    expect(badgeLabel({ ...base, network: true, url: "" })).toBe("ComfyUI: none found");
+    const tool = { ...base, via: "video_tool" as const, network: true };
+    expect(badgeLabel({ ...tool, url: "" })).toBe("Video tool: no address");
+    expect(badgeLabel({ ...tool, url: "http://10.0.0.6:8766" })).toBe("Video tool not answering");
+    expect(badgeLabel({ ...tool, url: "http://10.0.0.6:8766", reachable: true })).toBe("Video tool: not ready");
+    expect(badgeLabel({ ...tool, url: "http://10.0.0.6:8766", reachable: true, ready: true })).toBe("Video tool ready");
   });
 });

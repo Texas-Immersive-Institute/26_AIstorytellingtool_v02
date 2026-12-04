@@ -129,12 +129,39 @@ class Pack:
             raise PackError(f"The {self.title} pack has no stage {stage_id!r}")
         return self.stages[stage_id]
 
+    def values(self, stage_id: str, values: dict[str, Any]) -> dict[str, Any]:
+        """Every input the stage lets you set, checked: pack defaults, then `values`. Locked
+        inputs are left out (whoever fills the recipe keeps the pack's). This is what the video
+        tool is sent: it fills the recipe itself."""
+        merged = self._merge(stage_id, values, run_id="")
+        return {p.name: merged[p.name] for p in self.stage(stage_id).params if not p.locked}
+
     def fill(self, stage_id: str, values: dict[str, Any], *, run_id: str) -> dict[str, Any]:
         """The stage's recipe with every bound input set: pack defaults, then `values`.
 
         References and audio must already be uploaded: `{"kind", "name", "subfolder"}`.
         Locked inputs keep the pack's value; `{run_id}` in them names this run's output folder.
         """
+        stage = self.stage(stage_id)
+        merged = self._merge(stage_id, values, run_id=run_id)
+        workflow = copy.deepcopy(self._recipes[stage_id])
+        for param in stage.params:
+            node = workflow.get(param.node_id)
+            if not isinstance(node, dict):
+                raise PackError(f"Stage {stage_id!r}: node {param.node_id} is missing")
+            inputs = node.setdefault("inputs", {})
+            value = merged[param.name]
+            if param.value_map is not None:
+                if str(value) not in param.value_map:
+                    raise PackError(
+                        f"{param.label or param.name} must be one of {', '.join(param.value_map)}"
+                    )
+                _set_input(inputs, param.input_name, param.value_map[str(value)])
+            else:
+                _set_input(inputs, param.input_name, _coerce(param, value))
+        return workflow
+
+    def _merge(self, stage_id: str, values: dict[str, Any], *, run_id: str) -> dict[str, Any]:
         stage = self.stage(stage_id)
         names = {p.name for p in stage.params}
         unknown = sorted(set(values) - names)
@@ -157,23 +184,7 @@ class Pack:
                 if short:
                     raise PackError(f"{param.label or param.name} needs {'; '.join(short)}")
             merged[param.name] = value
-
-        workflow = copy.deepcopy(self._recipes[stage_id])
-        for param in stage.params:
-            node = workflow.get(param.node_id)
-            if not isinstance(node, dict):
-                raise PackError(f"Stage {stage_id!r}: node {param.node_id} is missing")
-            inputs = node.setdefault("inputs", {})
-            value = merged[param.name]
-            if param.value_map is not None:
-                if str(value) not in param.value_map:
-                    raise PackError(
-                        f"{param.label or param.name} must be one of {', '.join(param.value_map)}"
-                    )
-                _set_input(inputs, param.input_name, param.value_map[str(value)])
-            else:
-                _set_input(inputs, param.input_name, _coerce(param, value))
-        return workflow
+        return merged
 
 
 # -- recipes built from the pack's own ------------------------------------------------------------
